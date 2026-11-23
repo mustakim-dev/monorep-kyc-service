@@ -48,6 +48,53 @@ export interface DecisionResponse {
   decision: DecisionType;
 }
 
+export interface PresignedUploadPayload {
+  filename: string;
+  document_type: 'PAN' | 'PASSPORT' | 'AADHAAR' | 'DRIVING_LICENSE' | 'CORP_REG';
+}
+
+export interface PresignedUploadResponse {
+  document_id: string;
+  application_id: string;
+  upload_url: string;
+  storage_path: string;
+  expires_in_seconds: number;
+}
+
+export interface ConfirmUploadPayload {
+  file_sha256: string;
+  file_size_bytes: number;
+  mime_type: string;
+}
+
+export interface DocumentResponse {
+  id: string;
+  application_id: string;
+  tenant_id: string;
+  document_type: string;
+  file_sha256: string;
+  storage_path: string;
+  file_size_bytes: number;
+  mime_type: string;
+  ocr_status: string;
+  created_at: string;
+}
+
+export interface PresignedDownloadResponse {
+  document_id: string;
+  download_url: string;
+  expires_in_seconds: number;
+}
+
+export interface DecryptedPIIResponse {
+  application_id: string;
+  full_name: string;
+  dob: string;
+  tax_id: string;
+  audit_logged: boolean;
+  purpose: string;
+}
+
 export interface HealthCheckResponse {
   status: string;
   service: string;

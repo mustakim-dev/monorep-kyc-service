@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     # Security & Cryptography Keys
     PII_MASTER_KEY: str = "feonk_32_byte_master_secret_key_1234" # 32-byte key for AES-GCM-256
     AUDIT_HMAC_KEY: str = "feonk_audit_hmac_secret_key_5678"
-    JWT_SECRET: str = "feonk_jwt_dev_secret_key_9999"
+    JWT_SECRET: str = "feonk_jwt_dev_secret_key_9999_32b_long_hmac_sec!"
 
     model_config = SettingsConfigDict(
         env_file=".env",

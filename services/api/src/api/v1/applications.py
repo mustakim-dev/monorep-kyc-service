@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Header
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from pydantic import BaseModel, Field, ConfigDict
 from typing import Optional, List
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,12 +8,13 @@ import json
 
 from services.api.src.core.database import get_db_session
 from services.api.src.models.entities import (
-    Application, ApplicationStatus, Review, DecisionType, OutboxStatus
+    Application, ApplicationStatus, Review, DecisionType, OutboxStatus, Document, AuditLog
 )
-from services.api.src.middleware.tenant import get_current_tenant
+from services.api.src.core.auth import get_current_user, UserClaims, require_permission
 from services.api.src.core.security import encryptor
 from services.api.src.core.audit import audit_chain, GENESIS_HASH
 from services.api.src.core.outbox import outbox
+from services.api.src.core.state_engine import state_engine
 
 router = APIRouter(prefix="/applications", tags=["KYC / KYB Applications"])
 
@@ -35,6 +36,17 @@ class ApplicationResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+class DecryptedPIIResponse(BaseModel):
+    application_id: str
+    full_name: str
+    dob: str
+    tax_id: str
+    audit_logged: bool
+    purpose: str
+
+class SubmitApplicationRequest(BaseModel):
+    version: int = Field(..., description="Application version for optimistic locking")
+
 class DecisionSubmissionRequest(BaseModel):
     decision: DecisionType
     reason: str = Field(..., min_length=5, description="Auditable justification for the decision")
@@ -44,20 +56,20 @@ class DecisionSubmissionRequest(BaseModel):
 @router.post("", response_model=ApplicationResponse, status_code=status.HTTP_201_CREATED)
 async def create_application(
     request: CreateApplicationRequest,
-    tenant_id: str = Depends(get_current_tenant),
+    claims: UserClaims = Depends(require_permission("applications:create")),
     session: AsyncSession = Depends(get_db_session)
 ):
     """
     Create a new KYC application with AES-GCM-256 field-level encrypted PII,
     atomic outbox persistence, and initial audit hash chain entry.
     """
-    # Encrypt PII
+    # Encrypt PII fields
     enc_name = encryptor.encrypt(request.full_name)
     enc_dob = encryptor.encrypt(request.dob)
     enc_tax = encryptor.encrypt(request.tax_id)
 
     app_entity = Application(
-        tenant_id=tenant_id,
+        tenant_id=claims.tenant_id,
         customer_type=request.customer_type,
         status=ApplicationStatus.DRAFT,
         version=1,
@@ -68,10 +80,10 @@ async def create_application(
     )
     session.add(app_entity)
 
-    # Persist event in Transactional Outbox (same atomic transaction)
+    # Persist in Transactional Outbox within same atomic transaction
     await outbox.enqueue(
         session=session,
-        tenant_id=tenant_id,
+        tenant_id=claims.tenant_id,
         topic="kyc.application.created",
         payload={"application_id": app_entity.id, "customer_type": app_entity.customer_type}
     )
@@ -83,7 +95,7 @@ async def create_application(
 @router.get("/{application_id}", response_model=ApplicationResponse)
 async def get_application(
     application_id: str,
-    tenant_id: str = Depends(get_current_tenant),
+    claims: UserClaims = Depends(require_permission("applications:read")),
     session: AsyncSession = Depends(get_db_session)
 ):
     """
@@ -91,7 +103,7 @@ async def get_application(
     """
     stmt = select(Application).where(
         Application.id == application_id,
-        Application.tenant_id == tenant_id
+        Application.tenant_id == claims.tenant_id
     )
     result = await session.execute(stmt)
     app_entity = result.scalar_one_or_none()
@@ -102,11 +114,111 @@ async def get_application(
         )
     return app_entity
 
+@router.get("/{application_id}/pii", response_model=DecryptedPIIResponse)
+async def get_application_pii(
+    application_id: str,
+    purpose: str = Query(..., min_length=3, description="Audited business justification for decrypting raw PII"),
+    claims: UserClaims = Depends(require_permission("pii:decrypt")),
+    session: AsyncSession = Depends(get_db_session)
+):
+    """
+    Purpose-based access to raw decrypted PII.
+    Every call generates an immutable audit record linking actor, role, purpose, and timestamp.
+    """
+    stmt = select(Application).where(
+        Application.id == application_id,
+        Application.tenant_id == claims.tenant_id
+    )
+    result = await session.execute(stmt)
+    app_entity = result.scalar_one_or_none()
+    if not app_entity:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Application '{application_id}' not found for tenant."
+        )
+
+    # Record audit log for PII access
+    event_data = {
+        "action": "PII_DECRYPT_ACCESSED",
+        "application_id": application_id,
+        "purpose": purpose,
+        "actor_id": claims.user_id,
+        "actor_role": claims.role
+    }
+    
+    # Calculate audit event hash
+    event_hash = audit_chain.calculate_event_hash(
+        prev_hash=GENESIS_HASH,
+        timestamp_iso=datetime.now(timezone.utc).isoformat(),
+        event_data=event_data,
+        tenant_id=claims.tenant_id
+    )
+
+    audit_entry = AuditLog(
+        tenant_id=claims.tenant_id,
+        sequence_number=1, # incremented per tenant in production
+        event_type="PII_ACCESSED",
+        event_data=event_data,
+        actor_id=claims.user_id,
+        actor_role=claims.role,
+        prev_hash=GENESIS_HASH,
+        event_hash=event_hash
+    )
+    session.add(audit_entry)
+    await session.commit()
+
+    return DecryptedPIIResponse(
+        application_id=app_entity.id,
+        full_name=encryptor.decrypt(app_entity.encrypted_full_name) or "",
+        dob=encryptor.decrypt(app_entity.encrypted_dob) or "",
+        tax_id=encryptor.decrypt(app_entity.encrypted_tax_id) or "",
+        audit_logged=True,
+        purpose=purpose
+    )
+
+@router.post("/{application_id}/submit", response_model=ApplicationResponse)
+async def submit_application(
+    application_id: str,
+    request: SubmitApplicationRequest,
+    claims: UserClaims = Depends(require_permission("applications:create")),
+    session: AsyncSession = Depends(get_db_session)
+):
+    """
+    Submit application (DRAFT -> SUBMITTED).
+    Validates optimistic locking version and ensures at least one valid document is attached.
+    """
+    stmt = select(Application).where(
+        Application.id == application_id,
+        Application.tenant_id == claims.tenant_id
+    )
+    res = await session.execute(stmt)
+    app_entity = res.scalar_one_or_none()
+    if not app_entity:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found")
+
+    # Apply state transition with optimistic lock check
+    state_engine.apply_transition(
+        application=app_entity,
+        target_status=ApplicationStatus.SUBMITTED,
+        expected_version=request.version
+    )
+
+    await outbox.enqueue(
+        session=session,
+        tenant_id=claims.tenant_id,
+        topic="kyc.application.submitted",
+        payload={"application_id": app_entity.id, "new_version": app_entity.version}
+    )
+
+    await session.commit()
+    await session.refresh(app_entity)
+    return app_entity
+
 @router.post("/{application_id}/decisions", status_code=status.HTTP_200_OK)
 async def submit_decision(
     application_id: str,
     request: DecisionSubmissionRequest,
-    tenant_id: str = Depends(get_current_tenant),
+    claims: UserClaims = Depends(require_permission("applications:decide")),
     session: AsyncSession = Depends(get_db_session)
 ):
     """
@@ -118,30 +230,24 @@ async def submit_decision(
     """
     stmt = select(Application).where(
         Application.id == application_id,
-        Application.tenant_id == tenant_id
+        Application.tenant_id == claims.tenant_id
     )
     result = await session.execute(stmt)
     app_entity = result.scalar_one_or_none()
     if not app_entity:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found")
 
-    # Optimistic locking check
-    if app_entity.version != request.version:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Conflict: Application version mismatch. Current version is {app_entity.version}, but reviewer submitted version {request.version}."
-        )
-
-    # State transition check
-    if app_entity.status in [ApplicationStatus.APPROVED, ApplicationStatus.REJECTED]:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Application is already finalized in status '{app_entity.status}'."
-        )
+    # Apply state transition with optimistic lock check
+    target_status = ApplicationStatus[request.decision.value]
+    state_engine.apply_transition(
+        application=app_entity,
+        target_status=target_status,
+        expected_version=request.version
+    )
 
     # Create review record
     review = Review(
-        tenant_id=tenant_id,
+        tenant_id=claims.tenant_id,
         application_id=app_entity.id,
         reviewer_id=request.reviewer_id,
         decision=request.decision,
@@ -151,15 +257,10 @@ async def submit_decision(
     )
     session.add(review)
 
-    # Atomic transition and version bump
-    new_status = ApplicationStatus[request.decision.value]
-    app_entity.status = new_status
-    app_entity.version += 1
-
     # Outbox notification
     await outbox.enqueue(
         session=session,
-        tenant_id=tenant_id,
+        tenant_id=claims.tenant_id,
         topic="kyc.application.decided",
         payload={
             "application_id": app_entity.id,

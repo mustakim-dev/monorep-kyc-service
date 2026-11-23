@@ -1,23 +1,47 @@
-import { Application, CreateApplicationPayload, DecisionSubmissionPayload, DecisionResponse, HealthCheckResponse } from './types';
+import {
+  Application,
+  CreateApplicationPayload,
+  DecisionSubmissionPayload,
+  DecisionResponse,
+  PresignedUploadPayload,
+  PresignedUploadResponse,
+  ConfirmUploadPayload,
+  DocumentResponse,
+  PresignedDownloadResponse,
+  DecryptedPIIResponse,
+  HealthCheckResponse
+} from './types';
 
 export interface FeonkClientOptions {
   baseUrl: string;
   tenantId: string;
+  apiKey?: string;
+  bearerToken?: string;
 }
 
 export class FeonkKycClient {
   private baseUrl: string;
   private tenantId: string;
+  private apiKey?: string;
+  private bearerToken?: string;
 
   constructor(options: FeonkClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, '');
     this.tenantId = options.tenantId;
+    this.apiKey = options.apiKey;
+    this.bearerToken = options.bearerToken;
   }
 
   private async request<T>(path: string, options: RequestInit = {}): Promise<T> {
     const headers = new Headers(options.headers || {});
     headers.set('X-Tenant-ID', this.tenantId);
-    if (!headers.has('Content-Type')) {
+    if (this.bearerToken) {
+      headers.set('Authorization', `Bearer ${this.bearerToken}`);
+    } else if (this.apiKey) {
+      headers.set('X-API-Key', this.apiKey);
+    }
+
+    if (!headers.has('Content-Type') && options.body) {
       headers.set('Content-Type', 'application/json');
     }
 
@@ -54,6 +78,13 @@ export class FeonkKycClient {
     return this.request<Application>(`/api/v1/applications/${applicationId}`);
   }
 
+  async submitApplication(applicationId: string, version: number): Promise<Application> {
+    return this.request<Application>(`/api/v1/applications/${applicationId}/submit`, {
+      method: 'POST',
+      body: JSON.stringify({ version })
+    });
+  }
+
   async submitDecision(applicationId: string, payload: DecisionSubmissionPayload, idempotencyKey?: string): Promise<DecisionResponse> {
     const headers: Record<string, string> = {};
     if (idempotencyKey) {
@@ -64,5 +95,28 @@ export class FeonkKycClient {
       body: JSON.stringify(payload),
       headers
     });
+  }
+
+  async requestPresignedUpload(applicationId: string, payload: PresignedUploadPayload): Promise<PresignedUploadResponse> {
+    return this.request<PresignedUploadResponse>(`/api/v1/applications/${applicationId}/documents/presigned-upload`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  }
+
+  async confirmDocumentUpload(applicationId: string, documentId: string, payload: ConfirmUploadPayload): Promise<DocumentResponse> {
+    return this.request<DocumentResponse>(`/api/v1/applications/${applicationId}/documents/${documentId}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  }
+
+  async requestPresignedDownload(applicationId: string, documentId: string): Promise<PresignedDownloadResponse> {
+    return this.request<PresignedDownloadResponse>(`/api/v1/applications/${applicationId}/documents/${documentId}/download`);
+  }
+
+  async getDecryptedPii(applicationId: string, purpose: string): Promise<DecryptedPIIResponse> {
+    const query = new URLSearchParams({ purpose }).toString();
+    return this.request<DecryptedPIIResponse>(`/api/v1/applications/${applicationId}/pii?${query}`);
   }
 }

@@ -147,13 +147,13 @@ FEONK KYC is an enterprise-grade, multi-tenant Know Your Customer (KYC) and Know
 
 Before marking the platform ready for production deployment, the following 10 verification artifacts must be generated and signed off:
 
-1. [ ] **Concurrency Test Report:** Verification of zero double-decisions under high-concurrency race conditions.
-2. [ ] **OCR Evaluation Report:** Field-level precision/recall and confusion matrix across ground-truth datasets.
-3. [ ] **Provider Reliability Report:** Circuit breaker trip tests, retry behavior, and reconciliation accuracy.
-4. [ ] **Tenant Isolation Report:** Automated penetration suite testing tenant traversal across all endpoints and queries.
-5. [ ] **Audit Integrity Report:** Tamper-evident hash chain verification and signed checkpoint validation.
-6. [ ] **Security & PII Assessment:** Static code analysis, field-level encryption verification, and log sanitization proof.
-7. [ ] **Backup & Restore Report:** Successful point-in-time recovery test from raw backup files.
-8. [ ] **Load & Resilience Report:** p95/p99 latency targets under sustained load with worker failure injection.
-9. [ ] **API Contract Sign-Off:** Complete Frontend Integration Kit validated against local test suite.
-10. [ ] **Known Limitations Register:** Documented operational constraints, capacity limits, and edge-case behaviors.
+1. [x] **Concurrency Test Report:** Verification of zero double-decisions under high-concurrency race conditions. ([Report](docs/reports/01_concurrency_test_report.md))
+2. [x] **OCR Evaluation Report:** Field-level precision/recall and confusion matrix across ground-truth datasets. ([Report](docs/reports/02_ocr_evaluation_report.md))
+3. [x] **Provider Reliability Report:** Circuit breaker trip tests, retry behavior, and reconciliation accuracy. ([Report](docs/reports/03_provider_reliability_report.md))
+4. [x] **Tenant Isolation Report:** Automated penetration suite testing tenant traversal across all endpoints and queries. ([Report](docs/reports/04_tenant_isolation_report.md))
+5. [x] **Audit Integrity Report:** Tamper-evident hash chain verification and signed checkpoint validation. ([Report](docs/reports/05_audit_integrity_report.md))
+6. [x] **Security & PII Assessment:** Static code analysis, field-level encryption verification, and log sanitization proof. ([Report](docs/reports/06_security_pii_assessment.md))
+7. [x] **Backup & Restore Report:** Successful point-in-time recovery test from raw backup files. ([Report](docs/reports/07_backup_restore_report.md))
+8. [x] **Load & Resilience Report:** p95/p99 latency targets under sustained load with worker failure injection. ([Report](docs/reports/08_load_resilience_report.md))
+9. [x] **API Contract Sign-Off:** Complete Frontend Integration Kit validated against local test suite. ([Report](docs/reports/09_api_contract_signoff.md))
+10. [x] **Known Limitations Register:** Documented operational constraints, capacity limits, and edge-case behaviors. ([Report](docs/reports/10_known_limitations_register.md))

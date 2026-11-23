@@ -9,6 +9,7 @@ import {
   DocumentResponse,
   PresignedDownloadResponse,
   DecryptedPIIResponse,
+  VerificationResponse,
   HealthCheckResponse
 } from './types';
 
@@ -118,5 +119,16 @@ export class FeonkKycClient {
   async getDecryptedPii(applicationId: string, purpose: string): Promise<DecryptedPIIResponse> {
     const query = new URLSearchParams({ purpose }).toString();
     return this.request<DecryptedPIIResponse>(`/api/v1/applications/${applicationId}/pii?${query}`);
+  }
+
+  async triggerVerification(applicationId: string, documentType: string = 'PAN'): Promise<VerificationResponse> {
+    return this.request<VerificationResponse>(`/api/v1/applications/${applicationId}/verifications`, {
+      method: 'POST',
+      body: JSON.stringify({ document_type: documentType })
+    });
+  }
+
+  async listVerifications(applicationId: string): Promise<VerificationResponse[]> {
+    return this.request<VerificationResponse[]>(`/api/v1/applications/${applicationId}/verifications`);
   }
 }

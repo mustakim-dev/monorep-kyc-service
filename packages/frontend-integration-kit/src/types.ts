@@ -95,6 +95,18 @@ export interface DecryptedPIIResponse {
   purpose: string;
 }
 
+export interface VerificationResponse {
+  id: string;
+  tenant_id: string;
+  application_id: string;
+  provider_id: string;
+  execution_mode: 'live' | 'sandbox' | 'mock';
+  provider_transaction_ref: string | null;
+  status: string;
+  response_payload: Record<string, any> | null;
+  created_at: string;
+}
+
 export interface HealthCheckResponse {
   status: string;
   service: string;

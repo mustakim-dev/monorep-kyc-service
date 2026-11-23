@@ -2,8 +2,10 @@ from fastapi import APIRouter
 from services.api.src.api.v1.health import router as health_router
 from services.api.src.api.v1.applications import router as applications_router
 from services.api.src.api.v1.documents import router as documents_router
+from services.api.src.api.v1.verifications import router as verifications_router
 
 api_router = APIRouter()
 api_router.include_router(health_router)
 api_router.include_router(applications_router)
 api_router.include_router(documents_router)
+api_router.include_router(verifications_router)

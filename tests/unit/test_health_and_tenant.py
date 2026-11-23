@@ -13,6 +13,14 @@ async def test_health_check_endpoint():
         assert data["profile"] in ["lite", "full"]
 
 @pytest.mark.asyncio
+async def test_console_endpoint():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.get("/console")
+        assert response.status_code == 200
+        assert "FEONK KYC" in response.text
+        assert "Interactive Operational Testing Console" in response.text
+
+@pytest.mark.asyncio
 async def test_tenant_isolation_middleware_blocks_missing_tenant_header():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         # Calling protected endpoint without X-Tenant-ID

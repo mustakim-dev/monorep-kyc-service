@@ -21,7 +21,7 @@ class TenantIsolationMiddleware(BaseHTTPMiddleware):
     """
     async def dispatch(self, request: Request, call_next):
         # Exclude public and operational paths
-        if request.url.path in ["/health", "/docs", "/openapi.json", "/redoc", "/"]:
+        if request.url.path in ["/health", "/docs", "/openapi.json", "/redoc", "/", "/console"]:
             return await call_next(request)
 
         tenant_id = request.headers.get("X-Tenant-ID")

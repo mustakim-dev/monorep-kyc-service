@@ -27,7 +27,8 @@ class WorkflowStateEngine:
         },
         ApplicationStatus.SUBMITTED: {
             ApplicationStatus.IN_REVIEW,
-            ApplicationStatus.REJECTED # Can be rejected if initial checks fail
+            ApplicationStatus.APPROVED,
+            ApplicationStatus.REJECTED
         },
         ApplicationStatus.IN_REVIEW: {
             ApplicationStatus.APPROVED,

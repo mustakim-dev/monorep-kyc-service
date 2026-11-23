@@ -1,0 +1,402 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "FEONK KYC Backend",
+    "description": "FEONK KYC Backend API \u2014 Multi-Tenant KYC/KYB Verification Platform",
+    "version": "2.0.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "Health & Diagnostics"
+        ],
+        "summary": "Health Check",
+        "description": "Health check endpoint reporting profile ('lite' | 'full'), execution mode, and service status.",
+        "operationId": "health_check_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "tags": [
+          "Health & Diagnostics"
+        ],
+        "summary": "Health Check",
+        "description": "Health check endpoint reporting profile ('lite' | 'full'), execution mode, and service status.",
+        "operationId": "health_check_api_v1_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications": {
+      "post": {
+        "tags": [
+          "KYC / KYB Applications"
+        ],
+        "summary": "Create Application",
+        "description": "Create a new KYC application with AES-GCM-256 field-level encrypted PII,\natomic outbox persistence, and initial audit hash chain entry.",
+        "operationId": "create_application_api_v1_applications_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateApplicationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application_id}": {
+      "get": {
+        "tags": [
+          "KYC / KYB Applications"
+        ],
+        "summary": "Get Application",
+        "description": "Retrieve application with strict tenant boundary isolation.",
+        "operationId": "get_application_api_v1_applications__application_id__get",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application_id}/decisions": {
+      "post": {
+        "tags": [
+          "KYC / KYB Applications"
+        ],
+        "summary": "Submit Decision",
+        "description": "Reviewer decision submission enforcing:\n1. Optimistic Locking: version mismatch check rejects stale/concurrent reviewer decisions.\n2. Atomic State Transition: DRAFT/SUBMITTED/IN_REVIEW -> APPROVED/REJECTED/ESCALATED.\n3. Conflict Prevention: Unique active decision constraint.\n4. Complete provenance record and audit chain hashing.",
+        "operationId": "submit_decision_api_v1_applications__application_id__decisions_post",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionSubmissionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/": {
+      "get": {
+        "tags": [
+          "Root"
+        ],
+        "summary": "Root",
+        "operationId": "root__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApplicationResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "tenant_id": {
+            "type": "string",
+            "title": "Tenant Id"
+          },
+          "customer_type": {
+            "type": "string",
+            "title": "Customer Type"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApplicationStatus"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "tenant_id",
+          "customer_type",
+          "status",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ApplicationResponse"
+      },
+      "ApplicationStatus": {
+        "type": "string",
+        "enum": [
+          "DRAFT",
+          "SUBMITTED",
+          "IN_REVIEW",
+          "APPROVED",
+          "REJECTED",
+          "ESCALATED"
+        ],
+        "title": "ApplicationStatus"
+      },
+      "CreateApplicationRequest": {
+        "properties": {
+          "customer_type": {
+            "type": "string",
+            "title": "Customer Type",
+            "description": "INDIVIDUAL or BUSINESS",
+            "default": "INDIVIDUAL"
+          },
+          "full_name": {
+            "type": "string",
+            "title": "Full Name",
+            "description": "Customer full legal name (Restricted-PII)"
+          },
+          "dob": {
+            "type": "string",
+            "title": "Dob",
+            "description": "Date of birth YYYY-MM-DD (Restricted-PII)"
+          },
+          "tax_id": {
+            "type": "string",
+            "title": "Tax Id",
+            "description": "PAN / Aadhaar / National Tax ID (Restricted-PII)"
+          },
+          "policy_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Version",
+            "default": "v1.0"
+          }
+        },
+        "type": "object",
+        "required": [
+          "full_name",
+          "dob",
+          "tax_id"
+        ],
+        "title": "CreateApplicationRequest"
+      },
+      "DecisionSubmissionRequest": {
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/DecisionType"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "title": "Reason",
+            "description": "Auditable justification for the decision"
+          },
+          "reviewer_id": {
+            "type": "string",
+            "title": "Reviewer Id",
+            "description": "Unique reviewer identifier"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "description": "Version of the application observed by reviewer for optimistic locking"
+          }
+        },
+        "type": "object",
+        "required": [
+          "decision",
+          "reason",
+          "reviewer_id",
+          "version"
+        ],
+        "title": "DecisionSubmissionRequest"
+      },
+      "DecisionType": {
+        "type": "string",
+        "enum": [
+          "APPROVED",
+          "REJECTED",
+          "ESCALATED"
+        ],
+        "title": "DecisionType"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}

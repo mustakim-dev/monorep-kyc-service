@@ -1,0 +1,125 @@
+services:
+  # ----------------------------------------------------------------------
+  # Core Infrastructure (Lite Profile: Default for 8 GB developer laptops)
+  # ----------------------------------------------------------------------
+  feonk-postgres:
+    image: postgres:16-alpine
+    container_name: feonk-postgres
+    profiles: ["lite", "full"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-feonk_kyc}
+      POSTGRES_USER: ${POSTGRES_USER:-feonk_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-feonk_secret_pass}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U feonk_user -d feonk_kyc"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  feonk-redis:
+    image: redis:7-alpine
+    container_name: feonk-redis
+    profiles: ["lite", "full"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  feonk-minio:
+    image: minio/minio:RELEASE.2024-03-07T00-43-48Z
+    container_name: feonk-minio
+    profiles: ["lite", "full"]
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-feonk_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-feonk_minio_pass}
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  feonk-api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    container_name: feonk-api
+    profiles: ["lite", "full"]
+    depends_on:
+      feonk-postgres:
+        condition: service_healthy
+      feonk-redis:
+        condition: service_healthy
+      feonk-minio:
+        condition: service_healthy
+    environment:
+      FEONK_ENV: ${FEONK_ENV:-development}
+      FEONK_PROFILE: ${FEONK_PROFILE:-lite}
+      FEONK_EXECUTION_MODE: ${FEONK_EXECUTION_MODE:-sync_dev}
+      POSTGRES_URL: postgresql+asyncpg://${POSTGRES_USER:-feonk_user}:${POSTGRES_PASSWORD:-feonk_secret_pass}@feonk-postgres:5432/${POSTGRES_DB:-feonk_kyc}
+      REDIS_URL: redis://feonk-redis:6379/0
+      MINIO_ENDPOINT: feonk-minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-feonk_minio}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-feonk_minio_pass}
+      MINIO_BUCKET: ${MINIO_BUCKET:-feonk-documents}
+      MINIO_SECURE: "false"
+      PII_MASTER_KEY: ${PII_MASTER_KEY:-feonk_32_byte_master_secret_key_1234}
+      AUDIT_HMAC_KEY: ${AUDIT_HMAC_KEY:-feonk_audit_hmac_secret_key_5678}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\").read()'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ----------------------------------------------------------------------
+  # Asynchronous Workers & Kafka (Full Profile: 16 GB+ / CI / Production)
+  # ----------------------------------------------------------------------
+  feonk-kafka:
+    image: bashj79/kafka-kraft:latest
+    container_name: feonk-kafka
+    profiles: ["full"]
+    environment:
+      KRAFT_CONTAINER_HOST_NAME: feonk-kafka
+    ports:
+      - "9092:9092"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9092 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  feonk-ocr-worker:
+    build:
+      context: .
+      dockerfile: services/workers/Dockerfile
+    container_name: feonk-ocr-worker
+    profiles: ["full"]
+    command: ["python", "-m", "services.workers.src.ocr_worker"]
+    depends_on:
+      feonk-kafka:
+        condition: service_healthy
+      feonk-postgres:
+        condition: service_healthy
+    environment:
+      FEONK_PROFILE: full
+      POSTGRES_URL: postgresql+asyncpg://${POSTGRES_USER:-feonk_user}:${POSTGRES_PASSWORD:-feonk_secret_pass}@feonk-postgres:5432/${POSTGRES_DB:-feonk_kyc}
+      KAFKA_BOOTSTRAP_SERVERS: feonk-kafka:9092
+      PII_MASTER_KEY: ${PII_MASTER_KEY:-feonk_32_byte_master_secret_key_1234}
+
+volumes:
+  postgres-data:
+  minio-data:

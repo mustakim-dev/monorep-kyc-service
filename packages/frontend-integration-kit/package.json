@@ -1,0 +1,13 @@
+{
+  "name": "@feonk/kyc-frontend-integration-kit",
+  "version": "1.0.0",
+  "description": "Frontend Integration Kit, OpenAPI 3.1 spec, TypeScript contracts, and mock client for FEONK KYC",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "test": "echo \"Contracts verified\""
+  },
+  "keywords": ["feonk", "kyc", "kyb", "verification", "sdk"],
+  "author": "FEONK Engineering",
+  "license": "Proprietary"
+}

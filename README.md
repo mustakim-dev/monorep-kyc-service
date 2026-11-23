@@ -12,6 +12,9 @@ Enterprise-grade, resource-conscious, multi-tenant Know Your Customer (KYC) and 
 
 ## 1. Core Architectural Pillars
 
+- **Comprehensive System Manual:** See [How It Works](docs/how_it_works.md) for full sequence diagrams, state machines, and cryptographic mechanics.
+- **Logging & Observability:** See [Logging & Observability](docs/logging_and_observability.md) for structured JSON logging and zero-PII scrubbing.
+- **Testing Runbook:** See [Testing Strategy](docs/testing_strategy.md) for 5-tier test suites and coverage reports.
 - **Backend-Only Scope:** Strictly backend services, asynchronous workers, schema management, and APIs. Client integration is served via the **Frontend Integration Kit** (`packages/frontend-integration-kit`).
 - **Resource-Conscious Profiles:**
   - **`lite` Profile (Default):** Runs `feonk-api`, `feonk-postgres`, `feonk-redis`, and `feonk-minio` on 8 GB developer laptops.

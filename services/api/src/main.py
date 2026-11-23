@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from services.api.src.config import settings
 from services.api.src.middleware.tenant import TenantIsolationMiddleware
 from services.api.src.middleware.idempotency import IdempotencyMiddleware
+from services.api.src.middleware.logging import LoggingMiddleware
 from services.api.src.api.v1.router import api_router
 from services.api.src.api.v1.health import router as health_router
 
@@ -25,6 +26,7 @@ app.add_middleware(
 )
 
 # Custom Middlewares
+app.add_middleware(LoggingMiddleware)
 app.add_middleware(IdempotencyMiddleware)
 app.add_middleware(TenantIsolationMiddleware)
 

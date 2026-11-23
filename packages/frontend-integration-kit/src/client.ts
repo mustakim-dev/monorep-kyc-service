@@ -11,6 +11,7 @@ import {
   DecryptedPIIResponse,
   VerificationResponse,
   RiskAssessmentReport,
+  QueueHealthResponse,
   HealthCheckResponse
 } from './types';
 
@@ -80,10 +81,10 @@ export class FeonkKycClient {
     return this.request<Application>(`/api/v1/applications/${applicationId}`);
   }
 
-  async submitApplication(applicationId: string, version: number): Promise<Application> {
+  async submitApplication(applicationId: string, version: number, enableQaSampling: boolean = false): Promise<Application> {
     return this.request<Application>(`/api/v1/applications/${applicationId}/submit`, {
       method: 'POST',
-      body: JSON.stringify({ version })
+      body: JSON.stringify({ version, enable_qa_sampling: enableQaSampling })
     });
   }
 
@@ -133,5 +134,9 @@ export class FeonkKycClient {
     return this.request<RiskAssessmentReport>(`/api/v1/applications/${applicationId}/risk-assessment`, {
       method: 'POST'
     });
+  }
+
+  async getQueueHealth(): Promise<QueueHealthResponse> {
+    return this.request<QueueHealthResponse>('/api/v1/applications/queue/health');
   }
 }

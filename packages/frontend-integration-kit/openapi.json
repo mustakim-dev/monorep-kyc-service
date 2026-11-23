@@ -144,7 +144,6 @@
           "KYC / KYB Applications"
         ],
         "summary": "Get Application",
-        "description": "Retrieve application with strict tenant boundary isolation.",
         "operationId": "get_application_api_v1_applications__application_id__get",
         "parameters": [
           {
@@ -235,7 +234,6 @@
           "KYC / KYB Applications"
         ],
         "summary": "Get Application Pii",
-        "description": "Purpose-based access to raw decrypted PII.\nEvery call generates an immutable audit record linking actor, role, purpose, and timestamp.",
         "operationId": "get_application_pii_api_v1_applications__application_id__pii_get",
         "parameters": [
           {
@@ -338,7 +336,6 @@
           "KYC / KYB Applications"
         ],
         "summary": "Submit Application",
-        "description": "Submit application (DRAFT -> SUBMITTED).\nValidates optimistic locking version and ensures at least one valid document is attached.",
         "operationId": "submit_application_api_v1_applications__application_id__submit_post",
         "parameters": [
           {
@@ -439,7 +436,7 @@
           "KYC / KYB Applications"
         ],
         "summary": "Submit Decision",
-        "description": "Reviewer decision submission enforcing:\n1. Optimistic Locking: version mismatch check rejects stale/concurrent reviewer decisions.\n2. Atomic State Transition: DRAFT/SUBMITTED/IN_REVIEW -> APPROVED/REJECTED/ESCALATED.\n3. Conflict Prevention: Unique active decision constraint.\n4. Complete provenance record and audit chain hashing.",
+        "description": "Reviewer decision submission enforcing:\n1. Separation of Duties: Submitter CANNOT be the reviewer.\n2. Mandatory Written Reasons: Reason must be at least 10 chars.\n3. Expanded Actions: APPROVE, REJECT, REQUEST_MORE_INFO, ESCALATE, SEND_TO_SENIOR.\n4. Four-Eyes Principle: HIGH risk or Sanctions/PEP cases require TWO distinct approvers.\n5. Risk Override Logging: Records system vs reviewer risk tier with justification.\n6. Optimistic Locking & Unique Final Decision.",
         "operationId": "submit_decision_api_v1_applications__application_id__decisions_post",
         "parameters": [
           {
@@ -1128,10 +1125,92 @@
         }
       }
     },
+    "/api/v1/applications/queue/health": {
+      "get": {
+        "tags": [
+          "Reviewer Operations & SLA Queue Health"
+        ],
+        "summary": "Get Queue Health And Slas",
+        "description": "Review SLA and Queue Health Monitoring:\n- Tracks age in queue (oldest, SLA warnings, SLA breaches).\n- Auto-sweeps and releases expired reviewer locks.\n- Breaks down pending volumes by queue status.",
+        "operationId": "get_queue_health_and_slas_api_v1_applications_queue_health_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueHealthResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/applications/{application_id}/lock": {
       "post": {
         "tags": [
-          "Reviewer Operations"
+          "Reviewer Operations & SLA Queue Health"
         ],
         "summary": "Acquire Application Lock",
         "description": "Acquire reviewer exclusive lock on application to prevent reviewer collisions.",
@@ -1220,7 +1299,7 @@
       },
       "delete": {
         "tags": [
-          "Reviewer Operations"
+          "Reviewer Operations & SLA Queue Health"
         ],
         "summary": "Release Application Lock",
         "description": "Release reviewer exclusive lock on application.",
@@ -1351,6 +1430,72 @@
             "type": "integer",
             "title": "Version"
           },
+          "submitter_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitter Id"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "risk_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Score"
+          },
+          "risk_tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Tier"
+          },
+          "is_pep_or_sanctioned": {
+            "type": "boolean",
+            "title": "Is Pep Or Sanctioned",
+            "default": false
+          },
+          "first_approver_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Approver Id"
+          },
+          "is_auto_approval_sample": {
+            "type": "boolean",
+            "title": "Is Auto Approval Sample",
+            "default": false
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -1380,6 +1525,10 @@
           "DRAFT",
           "SUBMITTED",
           "IN_REVIEW",
+          "PENDING_SECOND_APPROVAL",
+          "SENIOR_REVIEW",
+          "REQUIRES_INFO",
+          "SAMPLED_AUDIT",
           "APPROVED",
           "REJECTED",
           "ESCALATED"
@@ -1449,6 +1598,18 @@
             ],
             "title": "Policy Version",
             "default": "v1.0"
+          },
+          "is_pep_or_sanctioned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Pep Or Sanctioned",
+            "default": false
           }
         },
         "type": "object",
@@ -1466,9 +1627,9 @@
           },
           "reason": {
             "type": "string",
-            "minLength": 5,
+            "minLength": 10,
             "title": "Reason",
-            "description": "Auditable justification for the decision"
+            "description": "Mandatory written justification for review decision"
           },
           "reviewer_id": {
             "type": "string",
@@ -1479,6 +1640,28 @@
             "type": "integer",
             "title": "Version",
             "description": "Version of the application observed by reviewer for optimistic locking"
+          },
+          "reviewer_risk_tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer Risk Tier"
+          },
+          "override_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Reason"
           }
         },
         "type": "object",
@@ -1493,9 +1676,11 @@
       "DecisionType": {
         "type": "string",
         "enum": [
-          "APPROVED",
-          "REJECTED",
-          "ESCALATED"
+          "APPROVE",
+          "REJECT",
+          "REQUEST_MORE_INFO",
+          "ESCALATE",
+          "SEND_TO_SENIOR"
         ],
         "title": "DecisionType"
       },
@@ -1736,6 +1921,52 @@
         ],
         "title": "PresignedUploadResponse"
       },
+      "QueueHealthResponse": {
+        "properties": {
+          "total_pending_review": {
+            "type": "integer",
+            "title": "Total Pending Review"
+          },
+          "queue_by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Queue By Status"
+          },
+          "oldest_in_queue_age_seconds": {
+            "type": "number",
+            "title": "Oldest In Queue Age Seconds"
+          },
+          "sla_warning_count": {
+            "type": "integer",
+            "title": "Sla Warning Count"
+          },
+          "sla_breached_count": {
+            "type": "integer",
+            "title": "Sla Breached Count"
+          },
+          "active_locks_count": {
+            "type": "integer",
+            "title": "Active Locks Count"
+          },
+          "expired_locks_released": {
+            "type": "integer",
+            "title": "Expired Locks Released"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_pending_review",
+          "queue_by_status",
+          "oldest_in_queue_age_seconds",
+          "sla_warning_count",
+          "sla_breached_count",
+          "active_locks_count",
+          "expired_locks_released"
+        ],
+        "title": "QueueHealthResponse"
+      },
       "RiskAssessmentReport": {
         "properties": {
           "application_id": {
@@ -1825,6 +2056,18 @@
             "type": "integer",
             "title": "Version",
             "description": "Application version for optimistic locking"
+          },
+          "enable_qa_sampling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enable Qa Sampling",
+            "default": false
           }
         },
         "type": "object",

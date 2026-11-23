@@ -9,11 +9,20 @@ export type ApplicationStatus =
   | 'DRAFT'
   | 'SUBMITTED'
   | 'IN_REVIEW'
+  | 'PENDING_SECOND_APPROVAL'
+  | 'SENIOR_REVIEW'
+  | 'REQUIRES_INFO'
+  | 'SAMPLED_AUDIT'
   | 'APPROVED'
   | 'REJECTED'
   | 'ESCALATED';
 
-export type DecisionType = 'APPROVED' | 'REJECTED' | 'ESCALATED';
+export type DecisionType =
+  | 'APPROVE'
+  | 'REJECT'
+  | 'REQUEST_MORE_INFO'
+  | 'ESCALATE'
+  | 'SEND_TO_SENIOR';
 
 export interface Application {
   id: string;
@@ -21,6 +30,13 @@ export interface Application {
   customer_type: CustomerType;
   status: ApplicationStatus;
   version: number;
+  submitter_id?: string | null;
+  submitted_at?: string | null;
+  risk_score?: number | null;
+  risk_tier?: 'LOW' | 'MEDIUM' | 'HIGH' | null;
+  is_pep_or_sanctioned: boolean;
+  first_approver_id?: string | null;
+  is_auto_approval_sample: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -31,6 +47,7 @@ export interface CreateApplicationPayload {
   dob: string;
   tax_id: string;
   policy_version?: string;
+  is_pep_or_sanctioned?: boolean;
 }
 
 export interface DecisionSubmissionPayload {
@@ -38,6 +55,8 @@ export interface DecisionSubmissionPayload {
   reason: string;
   reviewer_id: string;
   version: number;
+  reviewer_risk_tier?: string;
+  override_reason?: string;
 }
 
 export interface DecisionResponse {
@@ -46,6 +65,18 @@ export interface DecisionResponse {
   new_status: ApplicationStatus;
   version: number;
   decision: DecisionType;
+  awaiting_second_approval?: boolean;
+  is_override_logged?: boolean;
+}
+
+export interface QueueHealthResponse {
+  total_pending_review: number;
+  queue_by_status: Record<string, number>;
+  oldest_in_queue_age_seconds: number;
+  sla_warning_count: number;
+  sla_breached_count: number;
+  active_locks_count: number;
+  expired_locks_released: number;
 }
 
 export interface PresignedUploadPayload {

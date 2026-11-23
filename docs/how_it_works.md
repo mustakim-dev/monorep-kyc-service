@@ -211,9 +211,38 @@ flowchart LR
 
 ---
 
-## 7. Reviewer Operations & Exclusive Lock Leases
+## 7. Reviewer Operations & Operational Governance
 
-To prevent conflicting reviewer activity in high-volume compliance queues:
-1. **Lock Lease:** Before reviewing an application, a compliance officer claims an exclusive lock (`POST /applications/{id}/lock`).
-2. **TTL Expiration:** Locks auto-expire after 15 minutes (900 seconds) if abandoned, releasing the application back to the review pool.
-3. **Concurrent Lock Rejection:** If Reviewer B attempts to lock an application held by Reviewer A, the API returns `HTTP 409 Conflict`.
+### 1. Separation of Duties (Maker-Checker)
+- The user who created or submitted the KYC application (`submitter_id`) CANNOT review or approve it.
+- Enforced at API and database level: attempting to approve one's own submission triggers an immediate `HTTP 403 Forbidden` (`Separation of Duties Violation`).
+
+### 2. Five Review Actions (Not Just Approve / Reject)
+Reviewers have granular control over application progression:
+- `APPROVE`: Transitions to `APPROVED` (or `PENDING_SECOND_APPROVAL` if Four-Eyes is triggered).
+- `REJECT`: Final rejection with immutable terminal state.
+- `REQUEST_MORE_INFO`: Transitions to `REQUIRES_INFO`, allowing the applicant to upload refreshed/corrected documentation.
+- `ESCALATE`: Transitions to `ESCALATED` for anti-fraud specialist investigation.
+- `SEND_TO_SENIOR`: Routes to `SENIOR_REVIEW` queue for complex corporate ownership or escalated due diligence.
+
+### 3. Mandatory Written Reasons
+- Every review decision mandates a written justification (`min_length: 10`).
+- Reasons are permanently persisted in `reviews` and hashed into the cryptographic audit chain.
+
+### 4. Four-Eyes Principle on High-Risk & PEP Cases
+- High-risk cases (`risk_tier == "HIGH"`) and Politically Exposed Persons (`is_pep_or_sanctioned == True`) cannot be finalized by a single reviewer.
+- **First Reviewer:** Approval moves the case to `PENDING_SECOND_APPROVAL` and stamps `first_approver_id`.
+- **Second Reviewer:** Must be a distinct authorized compliance officer (`second_approver_id != first_approver_id`). Approving as the same person raises `HTTP 403 Forbidden` (`Four-Eyes Violation`).
+
+### 5. Auto-Approval QA Sampling (5–10% Drift Control)
+- To prevent algorithm drift and catch false negatives, qualifying auto-approval cases are sampled (5–10%) and routed into `SAMPLED_AUDIT` for retrospective human QA inspection.
+
+### 6. Review SLAs & Queue Health
+- Monitored in real-time via `GET /api/v1/applications/queue/health`.
+- Tracks age in queue, SLA warnings (> 12 hrs), SLA breaches (> 24 hrs), and auto-sweeps expired reviewer locks (15-min lease).
+
+### 7. Risk Override Logging
+- If a human reviewer overrides or disagrees with the system's algorithmic risk score:
+  - System captures `system_risk_tier` vs `reviewer_risk_tier`.
+  - Mandates a detailed `override_reason`.
+  - Serves as regression data for periodically refining fraud and risk rules.

@@ -1,6 +1,6 @@
-from typing import Set, Dict, Tuple
+from typing import Set, Dict, Tuple, Optional
 from fastapi import HTTPException, status
-from services.api.src.models.entities import ApplicationStatus, Application
+from services.api.src.models.entities import ApplicationStatus, Application, DecisionType
 
 class WorkflowStateError(Exception):
     def __init__(self, message: str, current_status: ApplicationStatus, target_status: ApplicationStatus):
@@ -11,34 +11,61 @@ class WorkflowStateError(Exception):
 class WorkflowStateEngine:
     """
     Formal state machine for KYC / KYB Applications.
-    Enforces deterministic state transitions and atomic concurrency checks.
-    
-    Valid Transitions:
-    - DRAFT -> SUBMITTED
-    - SUBMITTED -> IN_REVIEW
-    - IN_REVIEW -> APPROVED | REJECTED | ESCALATED
-    - ESCALATED -> IN_REVIEW | APPROVED | REJECTED
-    
-    Terminal states: APPROVED, REJECTED
+    Enforces deterministic state transitions, optimistic locking, and Four-Eyes dual control.
     """
     ALLOWED_TRANSITIONS: Dict[ApplicationStatus, Set[ApplicationStatus]] = {
         ApplicationStatus.DRAFT: {
-            ApplicationStatus.SUBMITTED
+            ApplicationStatus.SUBMITTED,
+            ApplicationStatus.SAMPLED_AUDIT
         },
         ApplicationStatus.SUBMITTED: {
             ApplicationStatus.IN_REVIEW,
-            ApplicationStatus.APPROVED,
-            ApplicationStatus.REJECTED
+            ApplicationStatus.APPROVED, # Fast-track auto-approval
+            ApplicationStatus.REJECTED, # Immediate policy failure
+            ApplicationStatus.REQUIRES_INFO, # Missing initial requirements
+            ApplicationStatus.SAMPLED_AUDIT, # 5-10% QA audit sample
+            ApplicationStatus.PENDING_SECOND_APPROVAL, # First step of Four-Eyes
+            ApplicationStatus.SENIOR_REVIEW, # Sent to senior reviewer
+            ApplicationStatus.ESCALATED # Escalated to compliance
         },
         ApplicationStatus.IN_REVIEW: {
             ApplicationStatus.APPROVED,
             ApplicationStatus.REJECTED,
-            ApplicationStatus.ESCALATED
+            ApplicationStatus.REQUIRES_INFO,
+            ApplicationStatus.ESCALATED,
+            ApplicationStatus.SENIOR_REVIEW,
+            ApplicationStatus.PENDING_SECOND_APPROVAL
+        },
+        ApplicationStatus.PENDING_SECOND_APPROVAL: {
+            ApplicationStatus.APPROVED, # Second approver signs off
+            ApplicationStatus.REJECTED,
+            ApplicationStatus.ESCALATED,
+            ApplicationStatus.REQUIRES_INFO,
+            ApplicationStatus.SENIOR_REVIEW
+        },
+        ApplicationStatus.SENIOR_REVIEW: {
+            ApplicationStatus.APPROVED,
+            ApplicationStatus.REJECTED,
+            ApplicationStatus.ESCALATED,
+            ApplicationStatus.REQUIRES_INFO,
+            ApplicationStatus.PENDING_SECOND_APPROVAL
+        },
+        ApplicationStatus.REQUIRES_INFO: {
+            ApplicationStatus.SUBMITTED # Applicant re-submits updated document
+        },
+        ApplicationStatus.SAMPLED_AUDIT: {
+            ApplicationStatus.APPROVED,
+            ApplicationStatus.REJECTED,
+            ApplicationStatus.ESCALATED,
+            ApplicationStatus.SENIOR_REVIEW,
+            ApplicationStatus.REQUIRES_INFO
         },
         ApplicationStatus.ESCALATED: {
             ApplicationStatus.IN_REVIEW,
+            ApplicationStatus.SENIOR_REVIEW,
             ApplicationStatus.APPROVED,
-            ApplicationStatus.REJECTED
+            ApplicationStatus.REJECTED,
+            ApplicationStatus.REQUIRES_INFO
         },
         ApplicationStatus.APPROVED: set(), # Terminal
         ApplicationStatus.REJECTED: set(), # Terminal

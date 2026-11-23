@@ -17,9 +17,13 @@ class ApplicationStatus(str, enum.Enum):
     DRAFT = "DRAFT"
     SUBMITTED = "SUBMITTED"
     IN_REVIEW = "IN_REVIEW"
-    APPROVED = "APPROVED"
-    REJECTED = "REJECTED"
-    ESCALATED = "ESCALATED"
+    PENDING_SECOND_APPROVAL = "PENDING_SECOND_APPROVAL" # Four-Eyes on HIGH risk / PEP
+    SENIOR_REVIEW = "SENIOR_REVIEW" # Sent to senior reviewer
+    REQUIRES_INFO = "REQUIRES_INFO" # Request more info from applicant
+    SAMPLED_AUDIT = "SAMPLED_AUDIT" # 5-10% QA audit sample on auto-approvals
+    APPROVED = "APPROVED" # Final approved
+    REJECTED = "REJECTED" # Final rejected
+    ESCALATED = "ESCALATED" # Escalated to compliance / fraud team
 
 class OutboxStatus(str, enum.Enum):
     PENDING_DISPATCH = "pending_dispatch"
@@ -27,9 +31,11 @@ class OutboxStatus(str, enum.Enum):
     FAILED = "failed"
 
 class DecisionType(str, enum.Enum):
-    APPROVED = "APPROVED"
-    REJECTED = "REJECTED"
-    ESCALATED = "ESCALATED"
+    APPROVE = "APPROVE"
+    REJECT = "REJECT"
+    REQUEST_MORE_INFO = "REQUEST_MORE_INFO"
+    ESCALATE = "ESCALATE"
+    SEND_TO_SENIOR = "SEND_TO_SENIOR"
 
 class Application(Base):
     __tablename__ = "applications"
@@ -39,6 +45,10 @@ class Application(Base):
     customer_type = Column(String(16), nullable=False, default="INDIVIDUAL") # INDIVIDUAL (KYC) or BUSINESS (KYB)
     status = Column(Enum(ApplicationStatus), nullable=False, default=ApplicationStatus.DRAFT)
     
+    # Submitter identity for Separation of Duties (Submitter != Reviewer)
+    submitter_id = Column(String(64), nullable=True)
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+
     # Concurrency control: Optimistic locking
     version = Column(Integer, nullable=False, default=1)
     
@@ -47,9 +57,18 @@ class Application(Base):
     encrypted_dob = Column(Text, nullable=True)
     encrypted_tax_id = Column(Text, nullable=True) # PAN / Aadhaar / SSN
     
+    # Risk & Compliance Signals
     risk_score = Column(Integer, nullable=True)
-    risk_tier = Column(String(16), nullable=True)
+    risk_tier = Column(String(16), nullable=True) # "LOW" | "MEDIUM" | "HIGH"
+    is_pep_or_sanctioned = Column(Boolean, default=False, nullable=False)
     policy_version = Column(String(32), nullable=False, default="v1.0")
+
+    # Four-Eyes Dual Approval Tracking
+    first_approver_id = Column(String(64), nullable=True)
+    first_approved_at = Column(DateTime(timezone=True), nullable=True)
+
+    # Auto-Approval Sampling (5-10% Quality Audit)
+    is_auto_approval_sample = Column(Boolean, default=False, nullable=False)
     
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
@@ -68,7 +87,7 @@ class Document(Base):
     id = Column(String(36), primary_key=True, default=generate_uuid)
     tenant_id = Column(String(64), nullable=False, index=True)
     application_id = Column(String(36), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False)
-    document_type = Column(String(32), nullable=False) # e.g. PAN, PASSPORT, AADHAAR, CORP_REG
+    document_type = Column(String(32), nullable=False) # PAN, PASSPORT, AADHAAR, CORP_REG
     
     # Evidence & Provenance
     file_sha256 = Column(String(64), nullable=False)
@@ -92,7 +111,7 @@ class Verification(Base):
     tenant_id = Column(String(64), nullable=False, index=True)
     application_id = Column(String(36), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False)
     
-    provider_id = Column(String(64), nullable=False) # e.g. PAN_SANDBOX, DIGILOCKER_MOCK
+    provider_id = Column(String(64), nullable=False)
     execution_mode = Column(String(16), nullable=False, default="mock") # live | sandbox | mock
     provider_transaction_ref = Column(String(128), nullable=True)
     status = Column(String(32), nullable=False) # SUCCESS, FAILED, TIMEOUT
@@ -115,14 +134,19 @@ class Review(Base):
     reviewer_ip = Column(String(45), nullable=True)
     version_at_decision = Column(Integer, nullable=False)
     
+    # Risk Override Tracking
+    system_risk_tier = Column(String(16), nullable=True)
+    reviewer_risk_tier = Column(String(16), nullable=True)
+    is_override = Column(Boolean, default=False, nullable=False)
+    override_reason = Column(Text, nullable=True)
+
     is_active_decision = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     application = relationship("Application", back_populates="reviews")
 
     __table_args__ = (
-        # Ensure only one active decision per application
-        UniqueConstraint("application_id", "is_active_decision", name="uq_single_active_decision"),
+        Index("ix_reviews_application_id", "application_id"),
     )
 
 class AuditLog(Base):

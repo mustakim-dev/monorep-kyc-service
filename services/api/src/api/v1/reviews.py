@@ -1,10 +1,16 @@
 import time
-from typing import Dict, Optional, Any
+from typing import Dict, Optional, Any, List
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func
+
+from services.api.src.core.database import get_db_session
+from services.api.src.models.entities import Application, ApplicationStatus
 from services.api.src.core.auth import get_current_user, UserClaims, require_permission
 
-router = APIRouter(prefix="/applications/{application_id}/lock", tags=["Reviewer Operations"])
+router = APIRouter(prefix="/applications", tags=["Reviewer Operations & SLA Queue Health"])
 
 class LockStatusResponse(BaseModel):
     application_id: str
@@ -13,17 +19,26 @@ class LockStatusResponse(BaseModel):
     locked_at: Optional[float] = None
     expires_in_seconds: Optional[float] = None
 
-# Thread-safe in-memory lock registry (backed by Redis in production)
+class QueueHealthResponse(BaseModel):
+    total_pending_review: int
+    queue_by_status: Dict[str, int]
+    oldest_in_queue_age_seconds: float
+    sla_warning_count: int # Waiting > 12 hours
+    sla_breached_count: int # Waiting > 24 hours
+    active_locks_count: int
+    expired_locks_released: int
+
+# Thread-safe lock manager with SLA lease sweeping
 class ReviewerLockManager:
-    def __init__(self, lock_ttl_seconds: int = 900): # 15 minutes
+    def __init__(self, lock_ttl_seconds: int = 900): # 15 minutes lease
         self.ttl = lock_ttl_seconds
         self._locks: Dict[str, Dict[str, Any]] = {}
 
     def acquire_lock(self, application_id: str, reviewer_id: str) -> bool:
         now = time.time()
+        self.sweep_expired_locks()
         if application_id in self._locks:
             lock = self._locks[application_id]
-            # If active and held by someone else, reject
             if lock["reviewer_id"] != reviewer_id and now - lock["timestamp"] < self.ttl:
                 return False
         self._locks[application_id] = {
@@ -49,9 +64,79 @@ class ReviewerLockManager:
                 del self._locks[application_id]
         return None
 
+    def sweep_expired_locks(self) -> int:
+        now = time.time()
+        expired = [app_id for app_id, lock in self._locks.items() if now - lock["timestamp"] >= self.ttl]
+        for app_id in expired:
+            del self._locks[app_id]
+        return len(expired)
+
+    def count_active(self) -> int:
+        self.sweep_expired_locks()
+        return len(self._locks)
+
 lock_manager = ReviewerLockManager()
 
-@router.post("", response_model=LockStatusResponse)
+@router.get("/queue/health", response_model=QueueHealthResponse)
+async def get_queue_health_and_slas(
+    claims: UserClaims = Depends(require_permission("applications:read")),
+    session: AsyncSession = Depends(get_db_session)
+):
+    """
+    Review SLA and Queue Health Monitoring:
+    - Tracks age in queue (oldest, SLA warnings, SLA breaches).
+    - Auto-sweeps and releases expired reviewer locks.
+    - Breaks down pending volumes by queue status.
+    """
+    expired_released = lock_manager.sweep_expired_locks()
+    active_locks = lock_manager.count_active()
+
+    # Query pending applications
+    pending_statuses = [
+        ApplicationStatus.SUBMITTED,
+        ApplicationStatus.IN_REVIEW,
+        ApplicationStatus.SENIOR_REVIEW,
+        ApplicationStatus.PENDING_SECOND_APPROVAL,
+        ApplicationStatus.REQUIRES_INFO,
+        ApplicationStatus.SAMPLED_AUDIT,
+        ApplicationStatus.ESCALATED
+    ]
+
+    stmt = select(Application).where(
+        Application.tenant_id == claims.tenant_id,
+        Application.status.in_(pending_statuses)
+    )
+    res = await session.execute(stmt)
+    apps = res.scalars().all()
+
+    now = datetime.now(timezone.utc)
+    queue_counts = {s.value: 0 for s in pending_statuses}
+    oldest_age_sec = 0.0
+    sla_warnings = 0 # > 12 hrs (43200s)
+    sla_breaches = 0 # > 24 hrs (86400s)
+
+    for app in apps:
+        queue_counts[app.status.value] = queue_counts.get(app.status.value, 0) + 1
+        ref_time = app.submitted_at or app.created_at
+        age = (now - ref_time).total_seconds()
+        if age > oldest_age_sec:
+            oldest_age_sec = age
+        if age > 86400:
+            sla_breaches += 1
+        elif age > 43200:
+            sla_warnings += 1
+
+    return QueueHealthResponse(
+        total_pending_review=len(apps),
+        queue_by_status=queue_counts,
+        oldest_in_queue_age_seconds=round(oldest_age_sec, 1),
+        sla_warning_count=sla_warnings,
+        sla_breached_count=sla_breaches,
+        active_locks_count=active_locks,
+        expired_locks_released=expired_released
+    )
+
+@router.post("/{application_id}/lock", response_model=LockStatusResponse)
 async def acquire_application_lock(
     application_id: str,
     claims: UserClaims = Depends(require_permission("applications:decide"))
@@ -74,7 +159,7 @@ async def acquire_application_lock(
         expires_in_seconds=900
     )
 
-@router.delete("", response_model=LockStatusResponse)
+@router.delete("/{application_id}/lock", response_model=LockStatusResponse)
 async def release_application_lock(
     application_id: str,
     claims: UserClaims = Depends(require_permission("applications:decide"))

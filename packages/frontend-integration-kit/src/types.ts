@@ -107,6 +107,25 @@ export interface VerificationResponse {
   created_at: string;
 }
 
+export interface RiskSignal {
+  rule_id: string;
+  rule_name: string;
+  category: 'IDENTITY' | 'DOCUMENT' | 'BEHAVIORAL' | 'COMPLIANCE';
+  score_impact: number;
+  triggered: boolean;
+  explanation: string;
+}
+
+export interface RiskAssessmentReport {
+  application_id: string;
+  tenant_id: string;
+  total_risk_score: number;
+  risk_tier: 'LOW' | 'MEDIUM' | 'HIGH';
+  policy_version: string;
+  recommendation: 'AUTO_APPROVE_ELIGIBLE' | 'MANUAL_REVIEW' | 'ESCALATE_TO_COMPLIANCE';
+  signals: RiskSignal[];
+}
+
 export interface HealthCheckResponse {
   status: string;
   service: string;

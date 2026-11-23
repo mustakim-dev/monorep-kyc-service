@@ -10,6 +10,7 @@ import {
   PresignedDownloadResponse,
   DecryptedPIIResponse,
   VerificationResponse,
+  RiskAssessmentReport,
   HealthCheckResponse
 } from './types';
 
@@ -128,7 +129,9 @@ export class FeonkKycClient {
     });
   }
 
-  async listVerifications(applicationId: string): Promise<VerificationResponse[]> {
-    return this.request<VerificationResponse[]>(`/api/v1/applications/${applicationId}/verifications`);
+  async assessRisk(applicationId: string): Promise<RiskAssessmentReport> {
+    return this.request<RiskAssessmentReport>(`/api/v1/applications/${applicationId}/risk-assessment`, {
+      method: 'POST'
+    });
   }
 }

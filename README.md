@@ -103,14 +103,16 @@ python3 -m uvicorn services.api.src.main:app --host 127.0.0.1 --port 8000 --relo
 
 The default local database is configured by [config.py](services/api/src/config.py) and can use SQLite or PostgreSQL.
 
-Open:
+### Interactive Developer & API Interfaces
 
-- Developer console: `http://127.0.0.1:8000/console`
-- Swagger: `http://127.0.0.1:8000/docs`
-- ReDoc: `http://127.0.0.1:8000/redoc`
-- OpenAPI: `http://127.0.0.1:8000/openapi.json`
-- Health: `http://127.0.0.1:8000/health`
-- Metrics: `http://127.0.0.1:8000/metrics`
+Once started, access the platform interfaces directly:
+
+- **Interactive Developer Console:** [http://127.0.0.1:8000/console](http://127.0.0.1:8000/console) (also at root `/`) — Visual KYC testing console
+- **Swagger UI:** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) — Interactive API exploration with "Try it out"
+- **ReDoc API Documentation:** [http://127.0.0.1:8000/redoc](http://127.0.0.1:8000/redoc) — Three-panel enterprise API reference
+- **OpenAPI 3.1 JSON Specification:** [http://127.0.0.1:8000/openapi.json](http://127.0.0.1:8000/openapi.json) — Import into Postman or SDK generators
+- **System Health Check:** [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health) — Liveness and component status
+- **Prometheus Metrics:** [http://127.0.0.1:8000/metrics](http://127.0.0.1:8000/metrics) — Real-time telemetry, latencies, and queue depth
 
 ### Docker lite
 
@@ -185,6 +187,77 @@ The generated contract is the source of truth:
 - Runtime: `/openapi.json`
 - Repository copy: [openapi.json](packages/frontend-integration-kit/openapi.json)
 - TypeScript client: [frontend integration kit](packages/frontend-integration-kit/)
+- Integration Field Guide: [packages/frontend-integration-kit/README.md](packages/frontend-integration-kit/README.md)
+
+### Quick cURL API Walkthrough
+
+#### 1. Direct Government DigiLocker (₹0.00 / call UIDAI OTP)
+```bash
+# A. Request Government OTP (Dispatched directly via UIDAI to citizen phone)
+curl -X POST http://127.0.0.1:8000/api/v1/digilocker/request-otp \
+  -H "X-Tenant-ID: tenant-demo-fintech" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "aadhaar_number": "2003 1377 4043",
+    "phone_number": "+91 98765 44043",
+    "email": "shadab.ansari@example.com"
+  }'
+
+# B. Verify 6-digit OTP & pull e-Aadhaar XML (UIDAI RSA-2048 Sig Verified)
+curl -X POST http://127.0.0.1:8000/api/v1/digilocker/verify-otp \
+  -H "X-Tenant-ID: tenant-demo-fintech" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "session_id": "<SESSION_ID_FROM_STEP_A>",
+    "otp": "123456"
+  }'
+```
+
+#### 2. Create Application (with AES-GCM-256 Encrypted PII)
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/applications \
+  -H "Authorization: Bearer test_token_user01" \
+  -H "X-Tenant-ID: tenant-demo-fintech" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "customer_type": "INDIVIDUAL",
+    "full_name": "AARAV SHARMA",
+    "dob": "1992-04-10",
+    "tax_id": "ABCDE1234F",
+    "phone_number": "+91 98765 44043",
+    "email": "aarav.sharma@example.com",
+    "policy_version": "v1.0"
+  }'
+```
+
+#### 3. Upload KYC Document & AI OCR Forensics Scan
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/applications/<APP_ID>/documents/upload \
+  -H "Authorization: Bearer test_token_user01" \
+  -H "X-Tenant-ID: tenant-demo-fintech" \
+  -F "file=@/path/to/pan_card.jpg" \
+  -F "document_type=PAN"
+```
+
+#### 4. Submit Compliance Decision (Maker-Checker Enforced)
+```bash
+# Claim exclusive 15-minute reviewer lock:
+curl -X POST http://127.0.0.1:8000/api/v1/applications/<APP_ID>/lock \
+  -H "Authorization: Bearer test_token_reviewer01" \
+  -H "X-Tenant-ID: tenant-demo-fintech"
+
+# Submit decision (Must be a different persona than submitter):
+curl -X POST http://127.0.0.1:8000/api/v1/applications/<APP_ID>/decisions \
+  -H "Authorization: Bearer test_token_reviewer01" \
+  -H "X-Tenant-ID: tenant-demo-fintech" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "decision": "APPROVE",
+    "reason": "Verified against Income Tax database and clear face match.",
+    "reviewer_id": "reviewer01",
+    "version": 2
+  }'
+```
 
 ## Idempotency and concurrency
 

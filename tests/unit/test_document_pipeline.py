@@ -49,3 +49,12 @@ def test_virus_scanner_blocks_disallowed_mime_types():
     )
     assert is_clean is False
     assert "Unsupported or unsafe MIME type" in msg
+
+def test_storage_save_bytes(tmp_path):
+    sample_content = b"sample test file content for storage"
+    saved_path = storage_service.save_bytes("test_tenant/test_app/test_doc/file.txt", sample_content)
+    assert saved_path is not None
+    import os
+    assert os.path.exists(saved_path)
+    with open(saved_path, "rb") as f:
+        assert f.read() == sample_content

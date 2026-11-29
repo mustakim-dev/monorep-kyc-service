@@ -21,8 +21,20 @@ class TenantIsolationMiddleware(BaseHTTPMiddleware):
     """
     async def dispatch(self, request: Request, call_next):
         # Exclude public and operational paths
-        if request.url.path in ["/health", "/docs", "/openapi.json", "/redoc", "/", "/console"]:
-            return await call_next(request)
+        if (
+            request.url.path in ["/health", "/docs", "/openapi.json", "/redoc", "/", "/console", "/metrics", "/favicon.ico", "/api/v1/ocr/scan"]
+            or request.url.path.startswith("/api/v1/digilocker")
+        ):
+            # If tenant header is present, bind it, else allow callback to extract it from state
+            t_id = request.headers.get("X-Tenant-ID") or request.query_params.get("tenant_id") or "tenant_fintech_alpha"
+            token = tenant_context.set(t_id)
+            try:
+                response = await call_next(request)
+                if t_id:
+                    response.headers["X-Tenant-ID"] = t_id
+                return response
+            finally:
+                tenant_context.reset(token)
 
         tenant_id = request.headers.get("X-Tenant-ID")
         if not tenant_id:

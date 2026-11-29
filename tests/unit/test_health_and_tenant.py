@@ -21,6 +21,39 @@ async def test_console_endpoint():
         assert "Interactive Operational Testing Console" in response.text
 
 @pytest.mark.asyncio
+async def test_metrics_endpoint():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.get("/metrics")
+        assert response.status_code == 200
+        assert "http_requests_total" in response.text
+        assert "kyc_applications_total" in response.text
+        assert "kyc_queue_pending_cases" in response.text
+
+@pytest.mark.asyncio
+async def test_swagger_and_redoc_endpoints():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        # 1. Test Swagger UI (/docs)
+        docs_res = await ac.get("/docs")
+        assert docs_res.status_code == 200
+        assert "swagger-ui" in docs_res.text.lower()
+
+        # 2. Test ReDoc (/redoc)
+        redoc_res = await ac.get("/redoc")
+        assert redoc_res.status_code == 200
+        assert "redoc" in redoc_res.text.lower()
+
+        # 3. Test OpenAPI Schema (/openapi.json)
+        openapi_res = await ac.get("/openapi.json")
+        assert openapi_res.status_code == 200
+        openapi_data = openapi_res.json()
+        assert "openapi" in openapi_data
+        assert openapi_data["info"]["title"] == "FEONK KYC Backend"
+        assert "/api/v1/digilocker/request-otp" in openapi_data["paths"]
+        assert "/api/v1/digilocker/verify-otp" in openapi_data["paths"]
+        assert "/api/v1/applications" in openapi_data["paths"]
+        assert "/api/v1/ocr/scan" in openapi_data["paths"]
+
+@pytest.mark.asyncio
 async def test_tenant_isolation_middleware_blocks_missing_tenant_header():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         # Calling protected endpoint without X-Tenant-ID

@@ -118,13 +118,16 @@ async def get_queue_health_and_slas(
     for app in apps:
         queue_counts[app.status.value] = queue_counts.get(app.status.value, 0) + 1
         ref_time = app.submitted_at or app.created_at
-        age = (now - ref_time).total_seconds()
-        if age > oldest_age_sec:
-            oldest_age_sec = age
-        if age > 86400:
-            sla_breaches += 1
-        elif age > 43200:
-            sla_warnings += 1
+        if ref_time:
+            if ref_time.tzinfo is None:
+                ref_time = ref_time.replace(tzinfo=timezone.utc)
+            age = (now - ref_time).total_seconds()
+            if age > oldest_age_sec:
+                oldest_age_sec = age
+            if age > 86400:
+                sla_breaches += 1
+            elif age > 43200:
+                sla_warnings += 1
 
     return QueueHealthResponse(
         total_pending_review=len(apps),

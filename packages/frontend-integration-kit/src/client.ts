@@ -139,4 +139,23 @@ export class FeonkKycClient {
   async getQueueHealth(): Promise<QueueHealthResponse> {
     return this.request<QueueHealthResponse>('/api/v1/applications/queue/health');
   }
+
+  async getDigiLockerAuthorizeUrl(applicationId?: string): Promise<{ auth_url: string; state: string; code_verifier: string }> {
+    const query = applicationId ? `?application_id=${encodeURIComponent(applicationId)}` : '';
+    return this.request<{ auth_url: string; state: string; code_verifier: string }>(`/api/v1/digilocker/authorize${query}`);
+  }
+
+  async requestDigiLockerOTP(payload: { aadhaar_number?: string; pan_number?: string; phone_number?: string; email?: string; application_id?: string }): Promise<{ session_id: string; status: string; message: string; masked_target: string }> {
+    return this.request<{ session_id: string; status: string; message: string; masked_target: string }>('/api/v1/digilocker/request-otp', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  }
+
+  async verifyDigiLockerOTP(payload: { session_id: string; otp: string; security_pin?: string; phone_number?: string; email?: string }): Promise<any> {
+    return this.request<any>('/api/v1/digilocker/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  }
 }

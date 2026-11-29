@@ -56,6 +56,8 @@ class Application(Base):
     encrypted_full_name = Column(Text, nullable=True)
     encrypted_dob = Column(Text, nullable=True)
     encrypted_tax_id = Column(Text, nullable=True) # PAN / Aadhaar / SSN
+    encrypted_phone_number = Column(Text, nullable=True) # Mobile phone (Restricted-PII)
+    encrypted_email = Column(Text, nullable=True) # Email address (Restricted-PII)
     
     # Risk & Compliance Signals
     risk_score = Column(Integer, nullable=True)

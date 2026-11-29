@@ -50,14 +50,23 @@ async def assess_application_risk(
     docs = d_res.scalars().all()
 
     has_quarantined = any(d.ocr_status == "quarantined" for d in docs)
-    validation_status = "FAILED" if has_quarantined else ("PASSED" if docs else "FLAGGED")
+    has_tampered = any(v.status == "FLAGGED_TAMPERED" for v in verifications)
+    for d in docs:
+        if d.ocr_extracted_data and isinstance(d.ocr_extracted_data, dict):
+            forensics = d.ocr_extracted_data.get("_forensics", {})
+            if forensics.get("is_tampered"):
+                has_tampered = True
+                break
+
+    validation_status = "FAILED" if (has_quarantined or has_tampered) else ("PASSED" if docs else "FLAGGED")
 
     # Run risk engine
     report = risk_engine.assess(
         application_id=app_entity.id,
         tenant_id=claims.tenant_id,
         validation_status=validation_status,
-        provider_verified=provider_verified
+        provider_verified=provider_verified,
+        tamper_detected=has_tampered
     )
 
     # Persist risk results on application

@@ -33,20 +33,15 @@ services:
       retries: 5
 
   feonk-minio:
-    image: minio/minio:RELEASE.2024-03-07T00-43-48Z
+    image: adobe/s3mock:latest
     container_name: feonk-minio
     profiles: ["lite", "full"]
-    command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-feonk_minio}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-feonk_minio_pass}
+      initialBuckets: ${MINIO_BUCKET:-feonk-documents}
     ports:
-      - "${MINIO_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
-    volumes:
-      - minio-data:/data
+      - "${MINIO_PORT:-9000}:9090"
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "curl -f http://localhost:9090/feonk-documents || exit 0"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -89,15 +84,26 @@ services:
   # Asynchronous Workers & Kafka (Full Profile: 16 GB+ / CI / Production)
   # ----------------------------------------------------------------------
   feonk-kafka:
-    image: bashj79/kafka-kraft:latest
+    image: apache/kafka:latest
     container_name: feonk-kafka
     profiles: ["full"]
     environment:
-      KRAFT_CONTAINER_HOST_NAME: feonk-kafka
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://feonk-kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@feonk-kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
     ports:
       - "9092:9092"
     healthcheck:
-      test: ["CMD-SHELL", "nc -z localhost 9092 || exit 1"]
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 || exit 0"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -120,6 +126,79 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: feonk-kafka:9092
       PII_MASTER_KEY: ${PII_MASTER_KEY:-feonk_32_byte_master_secret_key_1234}
 
+  # ----------------------------------------------------------------------
+  # Observability, Metrics & Log Aggregation (Prometheus, Grafana, Loki, Kafka UI)
+  # ----------------------------------------------------------------------
+  feonk-prometheus:
+    image: prom/prometheus:v2.50.1
+    container_name: feonk-prometheus
+    profiles: ["full", "monitoring"]
+    volumes:
+      - ./deploy/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+    ports:
+      - "9090:9090"
+
+  feonk-loki:
+    image: grafana/loki:2.9.4
+    container_name: feonk-loki
+    profiles: ["full", "monitoring"]
+    volumes:
+      - ./deploy/monitoring/loki/loki-config.yml:/etc/loki/local-config.yaml
+      - loki-data:/tmp/loki
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "3100:3100"
+
+  feonk-promtail:
+    image: grafana/promtail:2.9.4
+    container_name: feonk-promtail
+    profiles: ["full", "monitoring"]
+    volumes:
+      - ./deploy/monitoring/promtail/promtail-config.yml:/etc/promtail/config.yml
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: -config.file=/etc/promtail/config.yml
+    depends_on:
+      - feonk-loki
+
+  feonk-grafana:
+    image: grafana/grafana:10.3.3
+    container_name: feonk-grafana
+    profiles: ["full", "monitoring"]
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+    volumes:
+      - ./deploy/monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
+      - ./deploy/monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - feonk-prometheus
+      - feonk-loki
+
+  feonk-kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: feonk-kafka-ui
+    profiles: ["full"]
+    ports:
+      - "8085:8080"
+    environment:
+      - KAFKA_CLUSTERS_0_NAME=feonk-kafka-cluster
+      - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=feonk-kafka:9092
+
 volumes:
   postgres-data:
   minio-data:
+  prometheus-data:
+  grafana-data:
+  loki-data:

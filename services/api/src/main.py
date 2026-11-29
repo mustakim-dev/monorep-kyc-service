@@ -1,11 +1,14 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, PlainTextResponse, Response, JSONResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.encoders import jsonable_encoder
 import logging
 
 from services.api.src.config import settings
 from services.api.src.core.database import engine, Base
+from services.api.src.core.metrics import metrics_registry
 from services.api.src.middleware.tenant import TenantIsolationMiddleware
 from services.api.src.middleware.idempotency import IdempotencyMiddleware
 from services.api.src.middleware.logging import LoggingMiddleware
@@ -26,15 +29,113 @@ async def lifespan(app: FastAPI):
         logger.warning(f"Database auto-creation note (connects to external DB in full profile): {e}")
     yield
 
+tags_metadata = [
+    {
+        "name": "KYC / KYB Applications",
+        "description": "Lifecycle management of identity verification applications. Supports individual KYC, business KYB, AES-GCM-256 field-level encrypted PII, optimistic version locking, and audited PII decryption.",
+    },
+    {
+        "name": "Direct Government DigiLocker (₹0 / OTP Flow)",
+        "description": "Direct MeitY / NeGD Government DigiLocker integration (₹0.00 / call). Supports official OAuth 2.0 PKCE authorization, direct UIDAI Aadhaar 6-digit OTP verification, UIDAI RSA-2048 signature validation, and phone cross-matching.",
+    },
+    {
+        "name": "Document Pipeline & S3 Storage",
+        "description": "Secure document intake supporting direct multipart binary uploads and AWS S3 / MinIO presigned PUT URLs with partitioned tenant paths and EICAR antivirus scanning.",
+    },
+    {
+        "name": "AI OCR & Document Forensics",
+        "description": "Computer vision OCR engine using Tesseract 5.5 LSTM with auto-margin bounding box cropping, multi-PSM passes, and binary forensic scanners detecting Photoshop, Canva, GIMP, and aspect ratio tampering.",
+    },
+    {
+        "name": "Government Verification Gateways",
+        "description": "Multi-provider identity verification gateways: (1) Cashfree PAN Sync REST API, (2) Official Income Tax Department CPC 2.0 SOAP (Service ID 10001), (3) UIDAI Secure QR offline verification, and (4) Paperless Offline e-KYC (XML).",
+    },
+    {
+        "name": "Explainable Risk Engine",
+        "description": "0-100 fraud risk scoring pipeline evaluating PEP / sanctions screening, forensic tampering penalties, document mismatches, and compliance routing.",
+    },
+    {
+        "name": "Compliance Reviews & Governance",
+        "description": "Dual-control operational governance enforcing Separation of Duties (Submitter != Reviewer), 15-minute exclusive reviewer lock leases, Four-Eyes dual approvals on high risk, and 5 granular review actions.",
+    },
+    {
+        "name": "Observability",
+        "description": "Prometheus metrics export (`/metrics`) and real-time SLA queue health monitoring (`/api/v1/applications/queue/health`).",
+    },
+    {
+        "name": "Health",
+        "description": "Liveness and readiness health checks verifying database connectivity, storage, and Redis cache.",
+    },
+    {
+        "name": "Developer Console",
+        "description": "Zero-dependency interactive testing console served at `/console` and root `/`.",
+    }
+]
+
+app_description = """
+# FEONK KYC & KYB — Enterprise Identity Verification Platform API
+
+FEONK KYC is a backend-only, multi-tenant Know Your Customer (KYC) and Know Your Business (KYB) verification platform built for fintechs, banks, and licensed compliance verifiers.
+
+---
+
+### Key Capabilities & Architectural Guarantees:
+- **🏛️ Direct Government DigiLocker (₹0.00 / call):** Direct MeitY / NeGD integration with citizen OTP dispatched directly via UIDAI national telecom gateways (`VM-UIDAI`).
+- **💳 Dual PAN Verification Providers:** Real-time **Cashfree PAN Sync (REST API)** and official **Income Tax Department CPC 2.0 (Service ID 10001 SOAP/XML)** with Class 3 DSC and WS-Security.
+- **👁️ AI OCR & Document Forensics:** Tesseract 5.5 LSTM scanning with auto-bounding box cropping, multi-PSM analysis, and binary forensic detection for Photoshop, Canva, GIMP, and aspect ratio tampering.
+- **🔒 AES-GCM-256 Field Encryption:** Full name, DOB, Tax ID, mobile phone number, and email address encrypted at rest with non-deterministic 96-bit IVs and versioned keys (`key_id:v1`).
+- **🛡️ Operational Governance & Dual Control:** Strict Maker-Checker separation of duties (`Submitter != Reviewer`), Four-Eyes dual approval for high-risk / PEP cases, and 15-minute exclusive reviewer locks.
+- **📜 Tamper-Evident Audit Hash Chain:** Cryptographic HMAC-SHA256 audit log chaining with signed checkpoints to prevent database-level tampering.
+
+---
+
+### Interactive Developer Testing Console
+Open **[/console](/console)** or root **[/](/)** in your browser to test the complete KYC workflow with zero setup.
+"""
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
-    description="FEONK KYC Backend API — Multi-Tenant KYC/KYB Verification Platform",
+    description=app_description,
+    openapi_tags=tags_metadata,
     openapi_url="/openapi.json",
     docs_url="/docs",
     redoc_url="/redoc",
+    swagger_ui_parameters={
+        "defaultModelsExpandDepth": 1,
+        "deepLinking": True,
+        "displayRequestDuration": True,
+        "docExpansion": "list"
+    },
     lifespan=lifespan
 )
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    """
+    Format request validation errors consistently without exposing sensitive payloads.
+    """
+    logger.warning(
+        f"Validation Error: {request.method} {request.url.path}"
+    )
+    return JSONResponse(
+        status_code=422,
+        content={"detail": jsonable_encoder(exc.errors())}
+    )
+
+@app.exception_handler(Exception)
+async def generic_exception_handler(request: Request, exc: Exception):
+    """
+    Global catch-all exception handler preventing stack trace leaks.
+    """
+    logger.error(
+        f"Internal Server Error on {request.method} {request.url.path}: {str(exc)}",
+        exc_info=True
+    )
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error. Transaction has been safely aborted."}
+    )
 
 # CORS configuration
 app.add_middleware(
@@ -63,3 +164,19 @@ async def root():
     Renders the interactive testing console directly on root URL.
     """
     return HTMLResponse(content=CONSOLE_HTML)
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    return Response(status_code=204)
+
+@app.get("/metrics", tags=["Observability"], response_class=PlainTextResponse)
+async def get_prometheus_metrics():
+    """
+    Prometheus scraping endpoint.
+    Exports real-time request rates, latencies, KYC application counts,
+    review actions, outbox volume, and SLA queue health.
+    """
+    return PlainTextResponse(
+        content=metrics_registry.generate_prometheus_text(),
+        media_type="text/plain; version=0.0.4; charset=utf-8"
+    )

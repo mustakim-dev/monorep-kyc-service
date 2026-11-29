@@ -7,6 +7,9 @@
 - **Result:** **PASSED**
 
 ## 2. Verification Mode Breakdown
-- `PAN_NSDL_SANDBOX`: Sandbox mode active with deterministic mock registry fallbacks.
+- `PAN_NSDL_SANDBOX`: Sandbox mode active with deterministic mock registry fallbacks and full transparency.
 - `DIGILOCKER_SANDBOX`: OTP mock verification active.
-- Provenance reference: Every verification records unique upstream provider transaction ID.
+- `PAN_NSDL_LIVE` / `SUREPASS_NSDL_LIVE` / `CASHFREE_NSDL_LIVE`: Real HTTPS government aggregator integration via `PAN_PROVIDER_MODE=live` & `PAN_PROVIDER_API_KEY`.
+- Provenance reference: Every verification records unique upstream provider transaction ID in the cryptographic audit trail.
+- Document Prerequisite: Strict rejection (`HTTP 400 Bad Request`) if verification is triggered without an uploaded, verified document.
+- 3-Way Reconciliation: Reconciles Form Input vs Document OCR vs Government Database records with full discrepancy reporting.

@@ -2,13 +2,21 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, Asyn
 from sqlalchemy.orm import declarative_base
 from services.api.src.config import settings
 
-# Engine configuration with connection pooling
-engine = create_async_engine(
-    settings.POSTGRES_URL,
-    echo=False,
-    future=True,
-    pool_pre_ping=True
-)
+# Engine configuration with connection pooling / SQLite local support
+if "sqlite" in settings.POSTGRES_URL:
+    engine = create_async_engine(
+        settings.POSTGRES_URL,
+        echo=False,
+        future=True,
+        connect_args={"check_same_thread": False}
+    )
+else:
+    engine = create_async_engine(
+        settings.POSTGRES_URL,
+        echo=False,
+        future=True,
+        pool_pre_ping=True
+    )
 
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,

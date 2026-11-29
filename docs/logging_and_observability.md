@@ -49,5 +49,38 @@ The `PIISanitizerFilter` intercepts every log record before output and redacts s
 
 It is critical to distinguish between **Application Logs** and **Cryptographic Audit Logs**:
 
-- **Application Logs (`stdout`):** Transient diagnostic output, scrubbed of all PII, retained for 14–30 days in monitoring backends.
+- **Application Logs (`stdout`):** Transient diagnostic output, scrubbed of all PII, ingested by Grafana Loki and retained for 14–30 days.
 - **Audit Logs (`audit_logs` table):** Legally binding, immutable, tamper-evident hash chain records ($H_n = \text{HMAC-SHA256}(H_{n-1} \parallel \text{timestamp} \parallel \text{data} \parallel \text{tenant})$) with periodic signed checkpoints, retained for 7+ years for regulatory compliance.
+
+---
+
+## 5. Kafka, Prometheus & Grafana Monitoring Stack
+
+The platform includes a pre-configured, zero-config **Prometheus + Grafana + Loki + Kafka UI** stack located in `deploy/monitoring/`:
+
+### Service Endpoints
+
+| Service | Port | Description |
+| :--- | :---: | :--- |
+| **Grafana Dashboard** | `http://localhost:3000` | Unified production operations dashboard (Zero-auth dev login: `admin` / `admin`). |
+| **Prometheus Server** | `http://localhost:9090` | Time-series scraper scraping `http://feonk-api:8000/metrics`. |
+| **Grafana Loki** | `http://localhost:3100` | Centralized log ingestion and indexer for structured JSON logs. |
+| **Kafka Management UI** | `http://localhost:8085` | Visual dashboard for Kafka topics (`kyc.document.ocr.requested`), consumer lag, and partitions. |
+
+### How to Start the Observability Stack
+
+```bash
+# 1. Start Observability & Logs Stack (Prometheus + Grafana + Loki + Kafka UI)
+make up-monitoring
+
+# 2. Or Start Full Production Stack (+ Kafka + OCR Workers + Monitoring)
+make up-full
+```
+
+### Pre-Configured Grafana Dashboard
+The dashboard (`deploy/monitoring/grafana/provisioning/dashboards/feonk_kyc_dashboard.json`) automatically loads with:
+- **KYC Overview & SLA Health:** Total applications, pending queue count, SLA breaches (>24h), and active lock leases.
+- **Compliance Review Breakdown:** Pie chart of the 5 review actions (`APPROVE`, `REJECT`, `REQUEST_MORE_INFO`, `ESCALATE`, `SEND_TO_SENIOR`).
+- **External Provider Health:** NSDL and DigiLocker verification success/failure rates and circuit breaker trips.
+- **API Performance:** HTTP request rates (req/sec) and response latency distribution.
+- **Centralized Live Logs (Loki):** Real-time log stream showing zero-PII scrubbed events with correlation IDs.

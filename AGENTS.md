@@ -120,6 +120,46 @@ FEONK KYC is an enterprise-grade, multi-tenant Know Your Customer (KYC) and Know
 - **Webhook Integrity:** HMAC signature headers (`X-Feonk-Signature`) for all outbound tenant webhooks.
 - **Runnable Integration Examples:** Integration kit must contain executable mock scripts and tests validating frontend-to-backend workflows against local containers.
 
+### H. Operational Governance & Compliance Dual Control
+- **Separation of Duties (Maker-Checker):**
+  - Application submitters (`API_CLIENT` or analyst) are strictly prohibited from approving their own applications (`HTTP 403 Forbidden`).
+- **Four-Eyes Dual Control on High Risk & PEP:**
+  - Applicants with high risk (`score >= 60`) or flagged with Politically Exposed Person (PEP) / sanctions hits require approval from two distinct compliance reviewers (`PENDING_SECOND_APPROVAL` state).
+- **5 Granular Review Actions:**
+  - Explicit compliance actions: `APPROVE`, `REJECT`, `REQUEST_MORE_INFO`, `ESCALATE`, and `SEND_TO_SENIOR`.
+- **Mandatory Written Justifications:**
+  - Every review action must provide a substantive written justification (minimum 10 characters) recorded in the tamper-evident audit log.
+- **QA Auto-Approval Sampling:**
+  - Automated 5–10% pseudorandom sampling (`SAMPLED_AUDIT`) on auto-approvals for manual human audit to prevent model drift and false negatives.
+- **Reviewer Lock Leases & Queue Health:**
+  - 15-minute exclusive reviewer lock leases (`POST /lock`) preventing concurrent reviewer collisions.
+  - Real-time queue health & SLA tracking (`GET /api/v1/applications/queue/health`) auto-sweeping expired locks and tracking cases >24h.
+- **Risk Override Auditing:**
+  - If a reviewer overrides the algorithmic risk tier, the system records the discrepancy, prior score, reviewer tier, and written justification for model recalibration.
+
+### I. Observability, Metrics & Centralized Logging
+- **Prometheus Metrics (/metrics):**
+  - Real-time endpoint exporting HTTP request rates, p95/p99 latencies, application state counts, reviewer actions, and SLA queue health.
+- **Grafana Production Dashboard (Port 3000):**
+  - Auto-provisioned dashboards covering KYC throughput, 5-action decision charts, provider circuit breakers, and real-time logs.
+- **Centralized Loki Log Streaming (Port 3100):**
+  - Single-line structured JSON logs (`RequestLogger`) with real-time zero-PII scrubbing (`[REDACTED_PAN]`, `[REDACTED_AADHAAR]`, `[REDACTED_EMAIL]`).
+- **Kafka Management UI (Port 8085):**
+  - Visual dashboard monitoring Kafka topics (`kyc.document.ocr.requested`), consumer lag, and partition health.
+
+### J. Document Forensics, Prerequisite Enforcement & Live Government Gateways
+- **Document Prerequisite Rule:**
+  - Verification strictly requires an uploaded, non-quarantined document (`HTTP 400 Bad Request` if missing).
+- **Document Forensics Engine:**
+  - Binary & EXIF scan for digital editing software signatures (Adobe Photoshop, GIMP, Canva, PicsArt, Photopea).
+  - ISO/IEC 7810 ID-1 standard aspect ratio ($85.60\text{ mm} \times 53.98\text{ mm} \approx 1.586$) and resolution checks.
+  - PAN 10-char syntax validation, 4th char entity check, and 5th char surname correlation.
+  - Automatic risk penalty (`RSK-DOC-003`, +50 points) and routing to compliance review on tamper detection.
+- **Dual PAN Gateways & Aadhaar Offline Verification:**
+  - **Cashfree PAN Sync (Primary REST Provider):** Real-time REST API integration returning validity, registered legal name, and individual/business classification.
+  - **Income Tax Department SOAP Integration (Service ID 10001):** Fully compliant implementation of official *PAN Verification Service – Integrated e-Filing and CPC 2.0 (v1.0)*. Protocol: SOAP/XML with WS-Security 1.1, UsernameToken, 180s timestamp, Class 3 DSC, and field-level Y/N match responses (`pan_match`, `fullName_match`, `dob_match`).
+  - **Aadhaar Secure QR & Offline XML:** UIDAI RSA-2048 offline signature verification and paperless offline XML extraction with zero central database lookups and verifiable temporary data deletion.
+
 ---
 
 ## 4. 14-Phase Implementation Roadmap & Explicit Acceptance Gates

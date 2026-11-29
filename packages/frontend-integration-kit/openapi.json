@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "FEONK KYC Backend",
-    "description": "FEONK KYC Backend API \u2014 Multi-Tenant KYC/KYB Verification Platform",
+    "description": "\n# FEONK KYC & KYB \u2014 Enterprise Identity Verification Platform API\n\nFEONK KYC is a backend-only, multi-tenant Know Your Customer (KYC) and Know Your Business (KYB) verification platform built for fintechs, banks, and licensed compliance verifiers.\n\n---\n\n### Key Capabilities & Architectural Guarantees:\n- **\ud83c\udfdb\ufe0f Direct Government DigiLocker (\u20b90.00 / call):** Direct MeitY / NeGD integration with citizen OTP dispatched directly via UIDAI national telecom gateways (`VM-UIDAI`).\n- **\ud83d\udcb3 Dual PAN Verification Providers:** Real-time **Cashfree PAN Sync (REST API)** and official **Income Tax Department CPC 2.0 (Service ID 10001 SOAP/XML)** with Class 3 DSC and WS-Security.\n- **\ud83d\udc41\ufe0f AI OCR & Document Forensics:** Tesseract 5.5 LSTM scanning with auto-bounding box cropping, multi-PSM analysis, and binary forensic detection for Photoshop, Canva, GIMP, and aspect ratio tampering.\n- **\ud83d\udd12 AES-GCM-256 Field Encryption:** Full name, DOB, Tax ID, mobile phone number, and email address encrypted at rest with non-deterministic 96-bit IVs and versioned keys (`key_id:v1`).\n- **\ud83d\udee1\ufe0f Operational Governance & Dual Control:** Strict Maker-Checker separation of duties (`Submitter != Reviewer`), Four-Eyes dual approval for high-risk / PEP cases, and 15-minute exclusive reviewer locks.\n- **\ud83d\udcdc Tamper-Evident Audit Hash Chain:** Cryptographic HMAC-SHA256 audit log chaining with signed checkpoints to prevent database-level tampering.\n\n---\n\n### Interactive Developer Testing Console\nOpen **[/console](/console)** or root **[/](/)** in your browser to test the complete KYC workflow with zero setup.\n",
     "version": "2.0.0"
   },
   "paths": {
@@ -20,6 +20,28 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/console": {
+      "get": {
+        "tags": [
+          "Developer Test Console"
+        ],
+        "summary": "Get Test Console",
+        "description": "Renders the interactive Developer Testing Console for visually testing\nthe full KYC lifecycle, Four-Eyes dual control, Separation of Duties,\nand SLA queue health.",
+        "operationId": "get_test_console_console_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -529,6 +551,107 @@
         }
       }
     },
+    "/api/v1/applications/{application_id}/documents/upload": {
+      "post": {
+        "tags": [
+          "Document Pipeline"
+        ],
+        "summary": "Upload Real Document",
+        "description": "Direct real document upload (multipart/form-data).\nComputes real cryptographic SHA-256 hash, runs antivirus scan,\npersists bytes to tenant storage, registers DB record, and dispatches OCR.",
+        "operationId": "upload_real_document_api_v1_applications__application_id__documents_upload_post",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_real_document_api_v1_applications__application_id__documents_upload_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/applications/{application_id}/documents/presigned-upload": {
       "post": {
         "tags": [
@@ -840,13 +963,208 @@
         }
       }
     },
+    "/api/v1/applications/{application_id}/documents": {
+      "get": {
+        "tags": [
+          "Document Pipeline"
+        ],
+        "summary": "List Application Documents",
+        "description": "List all uploaded documents for an application with their OCR extraction status and metadata.",
+        "operationId": "list_application_documents_api_v1_applications__application_id__documents_get",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentResponse"
+                  },
+                  "title": "Response List Application Documents Api V1 Applications  Application Id  Documents Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application_id}/documents/{document_id}": {
+      "get": {
+        "tags": [
+          "Document Pipeline"
+        ],
+        "summary": "Get Document Details",
+        "description": "Get detailed document metadata including OCR status, extracted fields, and confidence score.",
+        "operationId": "get_document_details_api_v1_applications__application_id__documents__document_id__get",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/applications/{application_id}/verifications": {
       "post": {
         "tags": [
           "Provider Verifications"
         ],
         "summary": "Trigger Verification",
-        "description": "Execute pluggable external provider verification with circuit breaker protection,\nexplicit mode ('live' | 'sandbox' | 'mock'), and atomic provenance logging.",
+        "description": "Execute pluggable external provider verification with circuit breaker protection,\nexplicit mode ('live' | 'sandbox' | 'mock'), and atomic provenance logging.\nEnforces prerequisite document upload and 3-way authenticity cross-check.",
         "operationId": "trigger_verification_api_v1_applications__application_id__verifications_post",
         "parameters": [
           {
@@ -1387,19 +1705,330 @@
         }
       }
     },
-    "/": {
+    "/api/v1/ocr/scan": {
+      "post": {
+        "tags": [
+          "AI Document OCR & Auto-Fill"
+        ],
+        "summary": "Scan And Extract Document",
+        "description": "AI OCR Extraction & Form Pre-Fill Endpoint.\nScans an uploaded document image with Tesseract 5.5 OCR and DocumentParser,\nextracts identity attributes (Full Name, Date of Birth, Document Number),\nruns forensic tamper analysis, and returns structured data to auto-fill the KYC form.",
+        "operationId": "scan_and_extract_document_api_v1_ocr_scan_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_scan_and_extract_document_api_v1_ocr_scan_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OCRScanResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/digilocker/authorize": {
       "get": {
         "tags": [
-          "Root"
+          "Direct Government DigiLocker (\u20b90 / OTP Flow)"
         ],
-        "summary": "Root",
-        "operationId": "root__get",
+        "summary": "Get Digilocker Authorization Url",
+        "description": "Generate Official Government DigiLocker OAuth 2.0 Authorization URL.\nImplements PKCE (RFC 7636) and HMAC-SHA256 state validation.\nRedirects user to official MeitY MeriPehchan login / OTP consent screen.",
+        "operationId": "get_digilocker_authorization_url_api_v1_digilocker_authorize_get",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional application ID to link",
+              "title": "Application Id"
+            },
+            "description": "Optional application ID to link"
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Tenant ID",
+              "default": "tenant_fintech_alpha",
+              "title": "Tenant Id"
+            },
+            "description": "Tenant ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigiLockerAuthorizeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/digilocker/callback": {
+      "get": {
+        "tags": [
+          "Direct Government DigiLocker (\u20b90 / OTP Flow)"
+        ],
+        "summary": "Digilocker Oauth Callback",
+        "description": "OAuth 2.0 Authorization Code Callback.\nReceives authorization code from Government DigiLocker redirect,\nexchanges for access token, and returns verified citizen session.",
+        "operationId": "digilocker_oauth_callback_api_v1_digilocker_callback_get",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            }
+          },
+          {
+            "name": "error_description",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error Description"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/digilocker/request-otp": {
+      "post": {
+        "tags": [
+          "Direct Government DigiLocker (\u20b90 / OTP Flow)"
+        ],
+        "summary": "Request Digilocker Otp",
+        "description": "Initiate Direct Government DigiLocker Aadhaar OTP Session.\nValidates identity format and triggers simulated or official UIDAI OTP\nto the citizen's registered mobile number and email.",
+        "operationId": "request_digilocker_otp_api_v1_digilocker_request_otp_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestOTPPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestOTPResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/digilocker/verify-otp": {
+      "post": {
+        "tags": [
+          "Direct Government DigiLocker (\u20b90 / OTP Flow)"
+        ],
+        "summary": "Verify Digilocker Otp And Pull Document",
+        "description": "Submit 6-Digit Government OTP & Pull Authenticated e-Aadhaar.\n1. Validates OTP and 6-digit DigiLocker security PIN.\n2. Pulls digitally signed e-Aadhaar XML directly from MeitY/UIDAI.\n3. Validates UIDAI 2048-bit RSA digital signature.\n4. Auto-updates application in DB (encrypted with AES-GCM-256).\n5. Performs verifiable zero-retention deletion of raw temporary XML.",
+        "operationId": "verify_digilocker_otp_and_pull_document_api_v1_digilocker_verify_otp_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyOTPPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigiLockerVerificationResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/": {
+      "get": {
+        "tags": [
+          "Root"
+        ],
+        "summary": "Root",
+        "description": "Renders the interactive testing console directly on root URL.",
+        "operationId": "root__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "tags": [
+          "Observability"
+        ],
+        "summary": "Get Prometheus Metrics",
+        "description": "Prometheus scraping endpoint.\nExports real-time request rates, latencies, KYC application counts,\nreview actions, outbox volume, and SLA queue health.",
+        "operationId": "get_prometheus_metrics_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -1535,6 +2164,48 @@
         ],
         "title": "ApplicationStatus"
       },
+      "Body_scan_and_extract_document_api_v1_ocr_scan_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "Document image (PAN, Aadhaar, Passport)"
+          },
+          "document_type": {
+            "type": "string",
+            "title": "Document Type",
+            "description": "Document type: PAN, AADHAAR, PASSPORT",
+            "default": "PAN"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_scan_and_extract_document_api_v1_ocr_scan_post"
+      },
+      "Body_upload_real_document_api_v1_applications__application_id__documents_upload_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "Real document file (image or PDF)"
+          },
+          "document_type": {
+            "type": "string",
+            "title": "Document Type",
+            "description": "Document type: PAN, AADHAAR, PASSPORT, etc.",
+            "default": "PAN"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_real_document_api_v1_applications__application_id__documents_upload_post"
+      },
       "ConfirmUploadRequest": {
         "properties": {
           "file_sha256": {
@@ -1586,6 +2257,30 @@
             "type": "string",
             "title": "Tax Id",
             "description": "PAN / Aadhaar / National Tax ID (Restricted-PII)"
+          },
+          "phone_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Number",
+            "description": "Customer phone number (e.g. +91 98765 44043)"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email",
+            "description": "Customer email address (e.g. user@example.com)"
           },
           "policy_version": {
             "anyOf": [
@@ -1702,6 +2397,28 @@
             "type": "string",
             "title": "Tax Id"
           },
+          "phone_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Number"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
           "audit_logged": {
             "type": "boolean",
             "title": "Audit Logged"
@@ -1721,6 +2438,123 @@
           "purpose"
         ],
         "title": "DecryptedPIIResponse"
+      },
+      "DigiLockerAuthorizeResponse": {
+        "properties": {
+          "auth_url": {
+            "type": "string",
+            "title": "Auth Url"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "code_verifier": {
+            "type": "string",
+            "title": "Code Verifier"
+          },
+          "client_id": {
+            "type": "string",
+            "title": "Client Id"
+          },
+          "redirect_uri": {
+            "type": "string",
+            "title": "Redirect Uri"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "auth_url",
+          "state",
+          "code_verifier",
+          "client_id",
+          "redirect_uri",
+          "mode",
+          "note"
+        ],
+        "title": "DigiLockerAuthorizeResponse"
+      },
+      "DigiLockerVerificationResult": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "verification_source": {
+            "type": "string",
+            "title": "Verification Source"
+          },
+          "is_government_authenticated": {
+            "type": "boolean",
+            "title": "Is Government Authenticated"
+          },
+          "cost_incurred": {
+            "type": "string",
+            "title": "Cost Incurred"
+          },
+          "verified_demographics": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Verified Demographics"
+          },
+          "uidai_signature_valid": {
+            "type": "boolean",
+            "title": "Uidai Signature Valid"
+          },
+          "verifiable_deletion": {
+            "type": "boolean",
+            "title": "Verifiable Deletion"
+          },
+          "application_updated": {
+            "type": "boolean",
+            "title": "Application Updated"
+          },
+          "phone_matched_aadhaar": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Matched Aadhaar"
+          },
+          "saved_contact_info": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved Contact Info"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "verification_source",
+          "is_government_authenticated",
+          "cost_incurred",
+          "verified_demographics",
+          "uidai_signature_valid",
+          "verifiable_deletion",
+          "application_updated"
+        ],
+        "title": "DigiLockerVerificationResult"
       },
       "DocumentResponse": {
         "properties": {
@@ -1759,6 +2593,40 @@
           "ocr_status": {
             "type": "string",
             "title": "Ocr Status"
+          },
+          "ocr_confidence_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocr Confidence Score"
+          },
+          "ocr_model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocr Model Version"
+          },
+          "ocr_extracted_data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocr Extracted Data"
           },
           "created_at": {
             "type": "string",
@@ -1844,6 +2712,61 @@
           "is_locked"
         ],
         "title": "LockStatusResponse"
+      },
+      "OCRScanResponse": {
+        "properties": {
+          "document_type": {
+            "type": "string",
+            "title": "Document Type"
+          },
+          "extracted_fields": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Extracted Fields"
+          },
+          "confidence_score": {
+            "type": "integer",
+            "title": "Confidence Score"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "raw_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Text"
+          },
+          "forensics": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Forensics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_type",
+          "extracted_fields",
+          "confidence_score",
+          "model_version",
+          "forensics"
+        ],
+        "title": "OCRScanResponse"
       },
       "PresignedDownloadResponse": {
         "properties": {
@@ -1967,6 +2890,122 @@
         ],
         "title": "QueueHealthResponse"
       },
+      "RequestOTPPayload": {
+        "properties": {
+          "aadhaar_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aadhaar Number",
+            "description": "12-digit Aadhaar number"
+          },
+          "pan_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pan Number",
+            "description": "10-digit PAN number"
+          },
+          "phone_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Number",
+            "description": "Citizen mobile phone number (e.g. +91 98765 44043)"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email",
+            "description": "Citizen email address (e.g. user@example.com)"
+          },
+          "application_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Id",
+            "description": "FEONK Application ID to auto-populate"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id",
+            "default": "tenant_fintech_alpha"
+          }
+        },
+        "type": "object",
+        "title": "RequestOTPPayload"
+      },
+      "RequestOTPResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "masked_target": {
+            "type": "string",
+            "title": "Masked Target"
+          },
+          "expires_in_seconds": {
+            "type": "integer",
+            "title": "Expires In Seconds"
+          },
+          "test_otp_hint": {
+            "type": "string",
+            "title": "Test Otp Hint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "status",
+          "message",
+          "masked_target",
+          "expires_in_seconds",
+          "test_otp_hint"
+        ],
+        "title": "RequestOTPResponse"
+      },
       "RiskAssessmentReport": {
         "properties": {
           "application_id": {
@@ -2083,6 +3122,18 @@
             "title": "Document Type",
             "description": "Verification type: PAN, AADHAAR, PASSPORT",
             "default": "PAN"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider",
+            "description": "Optional explicit provider: CASHFREE, INCOME_TAX_SOAP, SECURE_QR, OFFLINE_XML"
           }
         },
         "type": "object",
@@ -2196,7 +3247,105 @@
           "created_at"
         ],
         "title": "VerificationResponse"
+      },
+      "VerifyOTPPayload": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "otp": {
+            "type": "string",
+            "title": "Otp",
+            "description": "6-digit OTP received on mobile/email"
+          },
+          "security_pin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Pin",
+            "description": "DigiLocker 6-digit security PIN",
+            "default": "123456"
+          },
+          "phone_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Number",
+            "description": "Citizen mobile phone number to store with application"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email",
+            "description": "Citizen email address to store with application"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "otp"
+        ],
+        "title": "VerifyOTPPayload"
       }
     }
-  }
+  },
+  "tags": [
+    {
+      "name": "KYC / KYB Applications",
+      "description": "Lifecycle management of identity verification applications. Supports individual KYC, business KYB, AES-GCM-256 field-level encrypted PII, optimistic version locking, and audited PII decryption."
+    },
+    {
+      "name": "Direct Government DigiLocker (\u20b90 / OTP Flow)",
+      "description": "Direct MeitY / NeGD Government DigiLocker integration (\u20b90.00 / call). Supports official OAuth 2.0 PKCE authorization, direct UIDAI Aadhaar 6-digit OTP verification, UIDAI RSA-2048 signature validation, and phone cross-matching."
+    },
+    {
+      "name": "Document Pipeline & S3 Storage",
+      "description": "Secure document intake supporting direct multipart binary uploads and AWS S3 / MinIO presigned PUT URLs with partitioned tenant paths and EICAR antivirus scanning."
+    },
+    {
+      "name": "AI OCR & Document Forensics",
+      "description": "Computer vision OCR engine using Tesseract 5.5 LSTM with auto-margin bounding box cropping, multi-PSM passes, and binary forensic scanners detecting Photoshop, Canva, GIMP, and aspect ratio tampering."
+    },
+    {
+      "name": "Government Verification Gateways",
+      "description": "Multi-provider identity verification gateways: (1) Cashfree PAN Sync REST API, (2) Official Income Tax Department CPC 2.0 SOAP (Service ID 10001), (3) UIDAI Secure QR offline verification, and (4) Paperless Offline e-KYC (XML)."
+    },
+    {
+      "name": "Explainable Risk Engine",
+      "description": "0-100 fraud risk scoring pipeline evaluating PEP / sanctions screening, forensic tampering penalties, document mismatches, and compliance routing."
+    },
+    {
+      "name": "Compliance Reviews & Governance",
+      "description": "Dual-control operational governance enforcing Separation of Duties (Submitter != Reviewer), 15-minute exclusive reviewer lock leases, Four-Eyes dual approvals on high risk, and 5 granular review actions."
+    },
+    {
+      "name": "Observability",
+      "description": "Prometheus metrics export (`/metrics`) and real-time SLA queue health monitoring (`/api/v1/applications/queue/health`)."
+    },
+    {
+      "name": "Health",
+      "description": "Liveness and readiness health checks verifying database connectivity, storage, and Redis cache."
+    },
+    {
+      "name": "Developer Console",
+      "description": "Zero-dependency interactive testing console served at `/console` and root `/`."
+    }
+  ]
 }

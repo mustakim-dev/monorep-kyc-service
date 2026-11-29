@@ -46,6 +46,8 @@ export interface CreateApplicationPayload {
   full_name: string;
   dob: string;
   tax_id: string;
+  phone_number?: string | null;
+  email?: string | null;
   policy_version?: string;
   is_pep_or_sanctioned?: boolean;
 }
@@ -122,6 +124,8 @@ export interface DecryptedPIIResponse {
   full_name: string;
   dob: string;
   tax_id: string;
+  phone_number?: string | null;
+  email?: string | null;
   audit_logged: boolean;
   purpose: string;
 }
@@ -168,5 +172,80 @@ export interface HealthCheckResponse {
     lite_mode_reliable_outbox: boolean;
     field_encryption_active: boolean;
     audit_hash_chain_active: boolean;
+  };
+}
+
+export interface DigiLockerAuthorizeResponse {
+  auth_url: string;
+  state: string;
+  code_verifier: string;
+  client_id: string;
+  redirect_uri: string;
+  mode: string;
+  note: string;
+}
+
+export interface RequestOTPPayload {
+  aadhaar_number?: string | null;
+  pan_number?: string | null;
+  phone_number?: string | null;
+  email?: string | null;
+  application_id?: string | null;
+  tenant_id?: string | null;
+}
+
+export interface RequestOTPResponse {
+  session_id: string;
+  status: string;
+  message: string;
+  masked_target: string;
+  expires_in_seconds: number;
+  test_otp_hint: string;
+}
+
+export interface VerifyOTPPayload {
+  session_id: string;
+  otp: string;
+  security_pin?: string;
+  phone_number?: string | null;
+  email?: string | null;
+}
+
+export interface DigiLockerVerificationResult {
+  status: string;
+  verification_source: string;
+  is_government_authenticated: boolean;
+  cost_incurred: string;
+  verified_demographics: {
+    full_name: string;
+    dob: string;
+    gender: string;
+    masked_aadhaar: string;
+    address?: string;
+    issuing_authority?: string;
+  };
+  uidai_signature_valid: boolean;
+  verifiable_deletion: boolean;
+  application_updated: boolean;
+  phone_matched_aadhaar?: boolean | null;
+  saved_contact_info?: Record<string, string> | null;
+}
+
+export interface OcrScanResponse {
+  document_type: string;
+  ocr_model_version: string;
+  overall_confidence: number;
+  extracted_fields: Record<string, { value: string; confidence: number }>;
+  suggested_form_fields: {
+    full_name?: string | null;
+    dob?: string | null;
+    tax_id?: string | null;
+  };
+  forensics: {
+    tampering_detected: boolean;
+    digital_editing_signatures: string[];
+    is_standard_id1_aspect_ratio: boolean;
+    aspect_ratio: number;
+    tamper_flags: string[];
   };
 }

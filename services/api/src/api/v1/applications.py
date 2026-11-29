@@ -23,6 +23,8 @@ class CreateApplicationRequest(BaseModel):
     full_name: str = Field(..., description="Customer full legal name (Restricted-PII)")
     dob: str = Field(..., description="Date of birth YYYY-MM-DD (Restricted-PII)")
     tax_id: str = Field(..., description="PAN / Aadhaar / National Tax ID (Restricted-PII)")
+    phone_number: Optional[str] = Field(None, description="Customer phone number (e.g. +91 98765 44043)")
+    email: Optional[str] = Field(None, description="Customer email address (e.g. user@example.com)")
     policy_version: Optional[str] = "v1.0"
     is_pep_or_sanctioned: Optional[bool] = False
 
@@ -49,6 +51,8 @@ class DecryptedPIIResponse(BaseModel):
     full_name: str
     dob: str
     tax_id: str
+    phone_number: Optional[str] = None
+    email: Optional[str] = None
     audit_logged: bool
     purpose: str
 
@@ -77,6 +81,8 @@ async def create_application(
     enc_name = encryptor.encrypt(request.full_name)
     enc_dob = encryptor.encrypt(request.dob)
     enc_tax = encryptor.encrypt(request.tax_id)
+    enc_phone = encryptor.encrypt(request.phone_number) if request.phone_number else None
+    enc_email = encryptor.encrypt(request.email) if request.email else None
 
     app_entity = Application(
         tenant_id=claims.tenant_id,
@@ -87,6 +93,8 @@ async def create_application(
         encrypted_full_name=enc_name,
         encrypted_dob=enc_dob,
         encrypted_tax_id=enc_tax,
+        encrypted_phone_number=enc_phone,
+        encrypted_email=enc_email,
         policy_version=request.policy_version or "v1.0",
         is_pep_or_sanctioned=request.is_pep_or_sanctioned or False
     )
@@ -149,21 +157,34 @@ async def get_application_pii(
         "actor_role": claims.role
     }
     
+    # Query previous audit record for cryptographic chain linkage and sequence
+    last_log_stmt = (
+        select(AuditLog)
+        .where(AuditLog.tenant_id == claims.tenant_id)
+        .order_by(AuditLog.sequence_number.desc())
+        .limit(1)
+    )
+    last_log_res = await session.execute(last_log_stmt)
+    last_log = last_log_res.scalar_one_or_none()
+    next_seq = (last_log.sequence_number + 1) if last_log else 1
+    prev_hash = last_log.event_hash if last_log else GENESIS_HASH
+    now_iso = datetime.now(timezone.utc).isoformat()
+
     event_hash = audit_chain.calculate_event_hash(
-        prev_hash=GENESIS_HASH,
-        timestamp_iso=datetime.now(timezone.utc).isoformat(),
+        prev_hash=prev_hash,
+        timestamp_iso=now_iso,
         event_data=event_data,
         tenant_id=claims.tenant_id
     )
 
     audit_entry = AuditLog(
         tenant_id=claims.tenant_id,
-        sequence_number=1,
+        sequence_number=next_seq,
         event_type="PII_ACCESSED",
         event_data=event_data,
         actor_id=claims.user_id,
         actor_role=claims.role,
-        prev_hash=GENESIS_HASH,
+        prev_hash=prev_hash,
         event_hash=event_hash
     )
     session.add(audit_entry)
@@ -174,6 +195,8 @@ async def get_application_pii(
         full_name=encryptor.decrypt(app_entity.encrypted_full_name) or "",
         dob=encryptor.decrypt(app_entity.encrypted_dob) or "",
         tax_id=encryptor.decrypt(app_entity.encrypted_tax_id) or "",
+        phone_number=encryptor.decrypt(app_entity.encrypted_phone_number) if app_entity.encrypted_phone_number else None,
+        email=encryptor.decrypt(app_entity.encrypted_email) if app_entity.encrypted_email else None,
         audit_logged=True,
         purpose=purpose
     )

@@ -33,7 +33,8 @@ class RiskEngine:
         validation_status: str, # "PASSED" | "FLAGGED" | "FAILED"
         provider_verified: bool,
         is_pep_or_sanctioned: bool = False,
-        submission_velocity_count: int = 1
+        submission_velocity_count: int = 1,
+        tamper_detected: bool = False
     ) -> RiskAssessmentReport:
         signals: List[RiskSignal] = []
         score = 0
@@ -68,6 +69,18 @@ class RiskEngine:
                 triggered=False,
                 explanation="All document attributes matched form data cleanly."
             ))
+
+        # Signal 1b: Digital Document Manipulation & Tampering
+        if tamper_detected:
+            signals.append(RiskSignal(
+                rule_id="RSK-DOC-003",
+                rule_name="Digital Document Tampering / Manipulation Detected",
+                category="DOCUMENT",
+                score_impact=50,
+                triggered=True,
+                explanation="Digital forensics identified photo manipulation software or anomalous metadata indicative of document fabrication."
+            ))
+            score += 50
 
         # Signal 2: External Authority Verification
         if not provider_verified:

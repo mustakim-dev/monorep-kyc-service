@@ -3,12 +3,14 @@ import uuid
 from starlette.middleware.base import BaseHTTPMiddleware
 from fastapi import Request
 import logging
+from services.api.src.core.metrics import metrics_registry
 
 logger = logging.getLogger("RequestLogger")
 
 class LoggingMiddleware(BaseHTTPMiddleware):
     """
-    HTTP Request & Response Logging Middleware with correlation ID and PII scrubbing.
+    HTTP Request & Response Logging Middleware with correlation ID, PII scrubbing,
+    and real-time Prometheus metrics collection.
     """
     async def dispatch(self, request: Request, call_next):
         correlation_id = request.headers.get("X-Correlation-ID", str(uuid.uuid4()))
@@ -22,7 +24,16 @@ class LoggingMiddleware(BaseHTTPMiddleware):
         )
 
         response = await call_next(request)
-        duration_ms = round((time.time() - start_time) * 1000, 2)
+        duration_sec = time.time() - start_time
+        duration_ms = round(duration_sec * 1000, 2)
+
+        # Record Prometheus Metric
+        metrics_registry.record_http_request(
+            method=request.method,
+            endpoint=request.url.path,
+            status_code=response.status_code,
+            duration_sec=duration_sec
+        )
 
         # Log response status and latency
         logger.info(

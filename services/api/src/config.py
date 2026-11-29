@@ -1,4 +1,5 @@
 import os
+from typing import Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field
 
@@ -32,6 +33,36 @@ class Settings(BaseSettings):
     PII_MASTER_KEY: str = "feonk_32_byte_master_secret_key_1234" # 32-byte key for AES-GCM-256
     AUDIT_HMAC_KEY: str = "feonk_audit_hmac_secret_key_5678"
     JWT_SECRET: str = "feonk_jwt_dev_secret_key_9999_32b_long_hmac_sec!"
+
+    # Government Provider Configuration (PAN / Aadhaar / Passport)
+    PAN_PROVIDER_MODE: str = "sandbox" # "sandbox" | "live" | "mock"
+    PAN_PROVIDER_GATEWAY: str = "cashfree" # "cashfree" | "income_tax_soap" | "surepass"
+    PAN_PROVIDER_API_KEY: Optional[str] = None
+    PAN_PROVIDER_CLIENT_ID: Optional[str] = None
+    PAN_PROVIDER_BASE_URL: Optional[str] = None
+
+    # Cashfree PAN Verification (REST/JSON Sync API)
+    CASHFREE_APP_ID: Optional[str] = None
+    CASHFREE_SECRET_KEY: Optional[str] = None
+    CASHFREE_ENV: str = "sandbox" # "sandbox" | "production"
+
+    # Income Tax Department (Official e-Filing CPC 2.0 SOAP Service ID 10001)
+    INCOME_TAX_SERVICE_ID: str = "10001"
+    INCOME_TAX_UAT_URL: str = "https://uatservices.incometax.gov.in/iecuat/uat/CommVerServiceImplService/verifyDetails"
+    INCOME_TAX_PROD_URL: str = "https://services.incometax.gov.in/iec/api/CommVerServiceImplService/verifyDetails"
+    INCOME_TAX_CLIENT_ID: Optional[str] = None
+    INCOME_TAX_CLIENT_SECRET: Optional[str] = None
+    INCOME_TAX_DSC_CERT_PATH: Optional[str] = None
+    INCOME_TAX_MODE: str = "sandbox" # "sandbox" | "uat" | "production"
+
+    # Direct Government DigiLocker (MeitY / NeGD / MeriPehchan OAuth 2.0)
+    DIGILOCKER_PROVIDER_MODE: str = "sandbox" # "sandbox" | "staging" | "production"
+    DIGILOCKER_CLIENT_ID: Optional[str] = None
+    DIGILOCKER_CLIENT_SECRET: Optional[str] = None
+    DIGILOCKER_REDIRECT_URI: str = "http://localhost:8000/api/v1/digilocker/callback"
+    DIGILOCKER_AUTH_URL: str = "https://digilocker.meripehchan.gov.in/public/oauth2/1/authorize"
+    DIGILOCKER_TOKEN_URL: str = "https://digilocker.meripehchan.gov.in/public/oauth2/1/token"
+    DIGILOCKER_DOC_URL: str = "https://digilocker.meripehchan.gov.in/public/oauth2/1/xml/eaadhaar"
 
     model_config = SettingsConfigDict(
         env_file=".env",

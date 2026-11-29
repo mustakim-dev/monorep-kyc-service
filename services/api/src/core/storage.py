@@ -76,4 +76,16 @@ class StorageIsolationService:
         scheme = "https" if settings.MINIO_SECURE else "http"
         return f"{scheme}://{self.endpoint}{canonical_uri}?{canonical_querystring}&X-Amz-Signature={signature}"
 
+    def save_bytes(self, object_key: str, data: bytes) -> str:
+        """
+        Persists real uploaded document bytes to local tenant storage repository.
+        """
+        import os
+        base_dir = os.path.join(os.getcwd(), "storage")
+        file_path = os.path.join(base_dir, object_key)
+        os.makedirs(os.path.dirname(file_path), exist_ok=True)
+        with open(file_path, "wb") as f:
+            f.write(data)
+        return file_path
+
 storage_service = StorageIsolationService()

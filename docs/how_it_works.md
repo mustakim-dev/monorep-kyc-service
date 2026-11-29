@@ -10,46 +10,76 @@ FEONK KYC is built as an enterprise-grade, multi-tenant backend verification eng
 
 ```mermaid
 flowchart TD
-    Client["Client Web / Mobile Application (Via Frontend Integration Kit)"]
-    
-    subgraph Ingress ["Perimeter & Ingress Layer"]
-        Gateway["FastAPI Gateway"]
-        TenantMid["TenantIsolationMiddleware (X-Tenant-ID & JWT Claims)"]
-        IdempMid["IdempotencyMiddleware (Idempotency-Key Cache)"]
-        LogMid["LoggingMiddleware (X-Correlation-ID & PII Scrubber)"]
+    Client["Client Web / Mobile Application / Developer Console (/console)"]
+
+    subgraph Ingress ["1. Ingress & Perimeter Security Layer"]
+        Gateway["FastAPI Gateway Engine"]
+        TenantMid["TenantIsolationMiddleware (X-Tenant-ID & JWT Claims Validation)"]
+        IdempMid["IdempotencyMiddleware (Idempotency-Key Header Cache)"]
+        LogMid["RequestLogger & Zero-PII Scrubber (Redacts PAN, Aadhaar, Emails)"]
     end
 
-    subgraph CoreEngine ["Application & State Core"]
-        AppSvc["Application Service (AES-GCM-256 PII Encryptor)"]
-        StateEngine["Workflow State Engine (Optimistic Locking)"]
-        RiskEngine["Explainable Risk & Fraud Engine"]
-        LockMgr["Reviewer Lock Lease Manager"]
+    subgraph DocPipeline ["2. Document Ingestion, Forensics & AI OCR"]
+        MinIOS3["MinIO / AWS S3 Object Storage (Tenant Presigned PUT URLs)"]
+        VirusScan["Antivirus Scanner (SHA-256 Hash, MIME & EICAR Check)"]
+        OCREngine["Multi-Tier AI OCR Engine (Tesseract 5.5 LSTM)\n• Auto-Margin Bounding Box Cropping\n• Multi-PSM: Uniform (6), Layout (3), Digits (11)\n• Devanagari Noise Filter & English Name Extractor"]
+        Forensics["Document Forensics Engine\n• Photoshop / Canva / GIMP Signature Scan\n• ISO/IEC 7810 ID-1 Aspect Ratio Check (1.586)\n• PAN 5th-Char Surname Cross-Check"]
     end
 
-    subgraph StorageData ["Encrypted Storage & Provenance"]
-        Postgres[("PostgreSQL\n(Encrypted Rows, Version Columns)")]
-        AuditChain[("Audit Hash Chain\n(HMAC-SHA256 & Signed Checkpoints)")]
-        MinIO[("MinIO S3 Object Storage\n(Tenant-Isolated Presigned URLs)")]
-        OutboxTable[("Transactional Outbox Table\n(Atomic Event Persistence)")]
+    subgraph CoreEngine ["3. State Machine & Encryption Core"]
+        AppSvc["Application Service Core"]
+        Encryptor["Envelope Encryptor (AES-GCM-256, 96-bit Nonces, key_id:v1)"]
+        StateEngine["Workflow State Engine (Optimistic Locking version INT)"]
+        RiskEngine["Explainable Risk & Fraud Engine (0-100 Score, PEP Penalty)"]
+        LockMgr["Reviewer Lock Lease Manager (15-Minute Exclusive Leases)"]
     end
 
-    subgraph AsyncPipeline ["Asynchronous Processing Layer"]
-        OutboxRelay["Outbox Relay Worker"]
-        OCRWorker["Multi-Tier OCR Worker (Small -> Medium)"]
-        VerifWorker["External Authority Verifier (Circuit Breakers)"]
+    subgraph StorageData ["4. Encrypted Storage & Provenance"]
+        PostgresDB[("PostgreSQL 16 / Async SQLite (Encrypted PII, version INT)")]
+        OutboxTable[("Transactional Outbox Table (status: pending_dispatch)")]
+        AuditChain[("Cryptographic Audit Hash Chain (H_n = HMAC-SHA256(H_n-1 || Data))")]
+        Checkpoints[("Signed Audit Checkpoints (Detects DBA Database Rewriting)")]
+    end
+
+    subgraph VerificationGateways ["5. Dual PAN, Direct DigiLocker & Aadhaar Verification Layer"]
+        Govt_DigiLocker["Direct Govt DigiLocker (₹0 / UIDAI OTP)\n• MeitY / NeGD OAuth 2.0 PKCE\n• UIDAI National Gateway OTP (VM-UIDAI)\n• UIDAI RSA-2048 Sig Check & Phone Cross-Match"]
+        CF_PAN["Cashfree PAN Sync (REST/JSON)\n• Primary Production Gateway\n• Real-Time Validity & Legal Name"]
+        SOAP_PAN["Income Tax Dept CPC 2.0 (Service ID 10001)\n• Official Government SOAP/XML\n• WS-Security, 180s Timestamp & DSC\n• Field-level Y/N Match (PAN, Name, DOB)"]
+        UIDAI_QR["UIDAI Secure QR (Offline)\n• RSA-2048 Digital Signature Check\n• Zero Network Lookups to UIDAI"]
+        UIDAI_XML["Paperless Offline e-KYC (XML)\n• 4-Digit Share Phrase Decryption\n• Verifiable Zero-Retention Deletion"]
+    end
+
+    subgraph Governance ["6. Compliance & Operational Governance"]
+        MakerChecker["Separation of Duties (Maker-Checker, Submitter != Reviewer)"]
+        FourEyes["Four-Eyes Dual Control (2 Reviewers for High Risk / PEP)"]
+        ReviewActions["5 Compliance Review Actions (APPROVE, REJECT, REQUEST_MORE_INFO, ESCALATE, SEND_TO_SENIOR)"]
+        QASample["QA Auto-Approval Sampling (5-10% Sampled Audits)"]
+        QueueSLA["Queue Health & SLA Monitor (/api/v1/applications/queue/health)"]
     end
 
     Client --> Gateway
     Gateway --> LogMid --> IdempMid --> TenantMid
+    TenantMid --> DocPipeline
+    DocPipeline --> VirusScan --> MinIOS3
+    DocPipeline --> OCREngine --> Forensics
     TenantMid --> AppSvc
-    AppSvc --> StateEngine
-    StateEngine --> Postgres
-    AppSvc --> OutboxTable
-    AppSvc --> AuditChain
-    AppSvc --> MinIO
-    OutboxTable -.-> OutboxRelay
-    OutboxRelay --> OCRWorker
-    OutboxRelay --> VerifWorker
+    AppSvc --> Encryptor --> PostgresDB
+    AppSvc --> StateEngine --> OutboxTable
+    AppSvc --> AuditChain --> Checkpoints
+    StateEngine --> VerificationGateways
+    VerificationGateways --> Govt_DigiLocker
+    VerificationGateways --> CF_PAN
+    VerificationGateways --> SOAP_PAN
+    VerificationGateways --> UIDAI_QR
+    VerificationGateways --> UIDAI_XML
+    StateEngine --> RiskEngine
+    StateEngine --> Governance
+    Governance --> MakerChecker
+    Governance --> FourEyes
+    Governance --> LockMgr
+    Governance --> ReviewActions
+    Governance --> QASample
+    Governance --> QueueSLA
 ```
 
 ---
@@ -181,7 +211,48 @@ Designed to operate smoothly on resource-constrained 8 GB machines while scaling
 
 ---
 
-## 6. Transactional Outbox Pattern & Docker Profiles
+## 6. External Authority Verification Architecture & Dual PAN Providers
+
+FEONK KYC implements an enterprise provider abstraction pattern with circuit breaker resilience, deduplication, and zero business logic coupling to third parties.
+
+### Two Distinct PAN Verification Integrations
+1. **Cashfree PAN API (Primary Practical REST Gateway):**
+   - **Protocol:** REST / JSON Sync API (`POST /verification/pan`).
+   - **Operational Role:** Primary production gateway for real-time verification of validity, registered legal name, and PAN type (Individual vs Business).
+   - **Modes:** Fully functional `sandbox` simulation with test vectors and zero-credential developer setup, plus instant switch to `live` mode via `CASHFREE_APP_ID` & `CASHFREE_SECRET_KEY`.
+2. **Income Tax Department Official e-Filing & CPC 2.0 (Service ID 10001):**
+   - **Specification Source:** Official Government *PAN Verification Service – Integrated e-Filing and CPC 2.0, Version 1.0 (29 April 2022)*.
+   - **Protocol:** SOAP/XML with `wsse:Security`, `UsernameToken`, 180s `wsu:Timestamp` expiry, registered Class 3 DSC Digital Signature (X.509), and e-Filing public key encryption envelope.
+   - **Endpoints:**
+     - UAT: `https://uatservices.incometax.gov.in/iecuat/uat/CommVerServiceImplService/verifyDetails`
+     - Production: `https://services.incometax.gov.in/iec/api/CommVerServiceImplService/verifyDetails`
+   - **Parameters:** Submits mandatory PAN, Full Name, DOB, and optional First/Middle/Surname and Gender.
+   - **Return Structure:** Yields field-level boolean verification (`pan_match: Y`, `fullName_match: Y/N`, `dob_match: Y/N`). Does NOT expose the entire tax database; asserts correctness of submitted identity attributes.
+   - **Compliance:** Includes complete error simulation (duplicate request IDs, invalid DSC, inactive PAN, service unavailable).
+
+### Aadhaar & DigiLocker Verification Services
+In strict accordance with the Aadhaar Act, MeitY / NeGD guidelines, and UIDAI regulations, FEONK KYC enforces privacy-preserving verification without storing raw biometrics or retaining sensitive payloads:
+
+1. **Direct Government DigiLocker (₹0 / UIDAI OTP Direct Gateway):**
+   - **Cost:** ₹0.00 / verification (Direct MeitY / NeGD government integration).
+   - **Citizen OTP Delivery:** UIDAI directly dispatches the 6-digit OTP to the citizen's registered mobile number / email from official government gateways (`VM-UIDAI`). Commercial servers never spoof or handle raw telecom dispatch.
+   - **Two Integration Modes:**
+     - **OAuth 2.0 with PKCE:** Standard web redirect flow (`GET /api/v1/digilocker/authorize`) generating cryptographic `code_verifier` and HMAC-SHA256 signed `state` tokens, with callback token exchange (`GET /api/v1/digilocker/callback`).
+     - **Direct Government OTP API:** Direct headless integration (`POST /api/v1/digilocker/request-otp` & `POST /api/v1/digilocker/verify-otp`) performing strict 12-digit Aadhaar syntax verification (cannot start with 0 or 1), 6-digit OTP verification, UIDAI RSA-2048 offline signature validation, and auto-population into encrypted application records.
+   - **Zero Retention:** Immediately upon signature verification, raw temporary XML payloads are wiped from memory and disk.
+
+2. **UIDAI Secure QR Verification (`UIDAI_SECURE_QR_OFFLINE`):**
+   - Decodes compressed demographic data from the 2048-bit RSA signed QR code printed on physical/e-Aadhaar cards.
+   - Verifies the digital signature locally using the UIDAI Public Certificate.
+   - Demographics are extracted offline with zero network requests to UIDAI.
+
+3. **UIDAI Paperless Offline e-KYC XML (`UIDAI_OFFLINE_XML`):**
+   - Decrypts password-protected e-KYC XML using the user-provided 4-character share phrase.
+   - Validates the XML signature and enforces **verifiable zero-retention**: the raw XML and share phrase are immediately deleted, retaining only the cryptographic verification hash and masked reference (`XXXX-XXXX-1234`).
+
+---
+
+## 7. Transactional Outbox Pattern & Docker Profiles
 
 ```mermaid
 flowchart LR
@@ -246,3 +317,25 @@ Reviewers have granular control over application progression:
   - System captures `system_risk_tier` vs `reviewer_risk_tier`.
   - Mandates a detailed `override_reason`.
   - Serves as regression data for periodically refining fraud and risk rules.
+
+---
+
+## 8. Document Forensics, Tamper Detection & Government Registry Gateways
+
+### 1. Document Upload Prerequisite Enforcement
+- Verification cannot be executed on an application without an uploaded proof-of-identity document.
+- If a client or reviewer calls `POST /api/v1/applications/{id}/verifications` before a document has been uploaded or if the document failed security scans, the API strictly rejects the call with `HTTP 400 Bad Request`.
+
+### 2. Digital Forensics & Tamper Detection Pipeline
+Every uploaded physical document passes through the `DocumentForensicsEngine`:
+1. **Metadata & Software Forensics:** Scans raw file bytes and EXIF packets (`0x0131` software tag, XMP packets) for image manipulation software signatures (`Adobe Photoshop`, `GIMP`, `Canva`, `PicsArt`, `Photopea`, `Pixelmator`).
+2. **Physical Geometry & Aspect Ratio:** Compares scanned dimensions against the **ISO/IEC 7810 ID-1 standard** (PAN card ratio $85.60\text{ mm} \times 53.98\text{ mm} \approx 1.586 \pm 15\%$). Abnormal stretching or cropping raises an anomaly flag.
+3. **Algorithmic Checksum & Surname Correlation:** 
+   - 4th character must match entity type (`P` for Individual).
+   - 5th character must match the first letter of the applicant's surname (e.g., "Rahul Sharma" $\rightarrow$ 5th char must be `S`).
+4. **Automated Risk Escalation:**
+   - Any document flagged as `TAMPERED` triggers risk rule `RSK-DOC-003` (+50 risk points), which escalates the application to `HIGH` risk, halts auto-approval, and forces manual compliance review.
+
+### 3. Government Verification Gateways (Live vs Sandbox)
+- **Sandbox Mode (Default):** Returns realistic government response structures simulating official NSDL / Income Tax Department registries without incurring third-party API costs. The API and Developer Console clearly label output with `execution_mode: "sandbox"` and provide the exact government data schema (`status: "OPERATIVE"`, `seeding_status: "LINKED"`).
+- **Live Mode:** By setting `PAN_PROVIDER_MODE=live` and `PAN_PROVIDER_API_KEY` in `.env`, the system establishes an authenticated HTTPS connection to licensed GSP / government aggregator gateways (**Surepass**, **Cashfree**, **Karza**). It retrieves real-time taxpayer status from the Income Tax Department and records the official transaction reference in the cryptographic audit trail.

@@ -227,6 +227,260 @@ Before horizontal scaling:
 
 Kafka and Redis health are not fully represented by the current `/health` response. Treat `/health` as liveness and implement dependency-aware readiness before load-balancer routing.
 
+### Scaling targets and load model
+
+| Item | Small / pilot | Medium / regional | Large / multi-region |
+|---|---:|---:|---:|
+| API replicas | 2 | 4-8 | 8+ across zones |
+| PostgreSQL | Primary + standby | Primary + standby + read replica | Managed HA or Patroni-style primary/standby |
+| Redis | Single HA primary | HA primary/replica | Redis cluster or managed distributed cache |
+| Kafka | 1 broker/dev only | 3 brokers, RF=3 | Multi-broker managed cluster with monitored lag |
+| OCR workers | 1-2 | 4-8 | Autoscaled worker pool by queue depth |
+| Verification workers | 1-2 | 4 | Autoscaled or provider-constrained pool |
+| Object storage | S3-compatible/MinIO | Managed S3/Azure Blob equivalent | Cross-region managed storage |
+| Target API SLO | 99.9% | 99.95% | 99.95%-99.99% |
+
+Capacity planning must use measured throughput rather than CPU-only sizing. Track:
+
+- requests per second and p95/p99 latency per endpoint
+- concurrent applications and PostgreSQL pool utilization
+- database write/read ratio and slow queries
+- document size, OCR queue depth, and OCR execution time
+- provider concurrency and third-party rate limits
+- outbox backlog, relay/consumer lag, retry, and failed counts
+- Redis hit/miss, memory, and idempotency-key TTL
+- storage bandwidth and 7-year audit/document retention growth
+
+Autoscaling signals should be queue depth and request latency for workers/API, and database/I/O metrics for PostgreSQL. CPU-only worker autoscaling can be misleading for OCR and provider latency.
+
+## Data Flow Diagram (DFD)
+
+### DFD Level 0 - system context
+
+```mermaid
+flowchart LR
+    Applicant["Applicant / backend client"]
+    Reviewer["Compliance reviewer"]
+    Gateway["Load balancer / API gateway"]
+    FEONK["FEONK KYC/KYB API"]
+    Government["Government / provider APIs"]
+    Ops["Operations and audit users"]
+
+    Applicant -->|"application, PII, documents"| Gateway --> FEONK
+    Reviewer -->|"review actions, reasons"| Gateway
+    FEONK -->|"verification request"| Government
+    Government -->|"provider result/status"| FEONK
+    FEONK -->|"application/document/status response"| Applicant
+    FEONK -->|"queue and decision context"| Reviewer
+    Ops -->|"metrics/log/audit access"| FEONK
+    FEONK -->|"metrics, logs, audit reports"| Ops
+```
+
+### DFD Level 1 - process and data stores
+
+```mermaid
+flowchart TD
+    Client["API client"]
+    Identity["Authentication and RBAC"]
+    Tenant["Tenant isolation"]
+    App["Application lifecycle"]
+    Doc["Document ingestion"]
+    OCR["OCR and forensics"]
+    Risk["Risk evaluation"]
+    Provider["Provider gateway"]
+    Review["Review and dual control"]
+    Outbox["Outbox"]
+    Audit["Audit chain"]
+    DB[("PostgreSQL/SQLite")]
+    Blob[("S3/Blob/MinIO")]
+    Cache[("Redis")]
+    Queue["Kafka/workers"]
+
+    Client -->|"headers and payload"| Identity
+    Identity -->|"verified claims"| Tenant
+    Tenant -->|"tenant-bound request"| App
+    Tenant -->|"tenant-bound upload"| Doc
+    App -->|"create/submit/status"| DB
+    App -->|"state and provenance"| Audit
+    App -->|"risk request"| Risk
+    Risk -->|"score and triggers"| DB
+    Doc -->|"binary and metadata"| Blob
+    Doc -->|"SHA-256/document record"| DB
+    Doc -->|"OCR job"| Outbox
+    Outbox -->|"job intent"| Queue --> OCR
+    OCR -->|"fields/confidence"| DB
+    OCR -->|"forensics/risk penalty"| Risk
+    App -->|"verification request"| Provider
+    Provider -->|"normalized result"| DB
+    Provider <-->|"sandbox/live API"| Government["External government/provider"]
+    Client -->|"review action/reason"| Review
+    Review -->|"lock/decision/version"| DB
+    Review -->|"event and evidence"| Audit
+    Cache -. "future shared idempotency/cache" .- Identity
+```
+
+### DFD trust boundaries
+
+1. Internet/client to API gateway: TLS, authentication, tenant binding, abuse/rate controls.
+2. API gateway to application: validated JWT/API key, allowed role/permission, correlation ID.
+3. API to database: least-privileged connection, tenant predicates, encrypted fields.
+4. API to object storage: presigned URL, tenant path, checksum, and MIME restrictions.
+5. API to external providers: credentials, timeout, circuit breaker, mode, and payload minimization.
+6. Application to workers: authenticated outbox/Kafka and at-least-once event IDs.
+7. Application to audit: append-only chain and restricted write access.
+8. Operations to monitoring: authenticated dashboards, log retention, and PII-controlled telemetry.
+
+### DFD validation methods
+
+- Trace every external input to a validation function and storage/output sink.
+- Verify that decrypted PII exists only in approved application paths.
+- Verify every mutation has a tenant predicate and idempotency key when required.
+- Verify document hash, storage path, application ID, and tenant are consistent.
+- Verify outbox payloads contain no raw secrets or unnecessary PII.
+- Verify provider responses are normalized and execution mode is recorded.
+- Red-team cross-tenant requests, direct object URLs, audit edits, lock races, and replayed requests.
+
+## Disaster Recovery and Disaster Readiness (DRD)
+
+| Objective | Target design | Validation |
+|---|---|---|
+| RTO | Development: 4h; regional production: 1h; critical production: 30m target | Restore/recovery drills measured by end-to-end service time |
+| RPO | Development: 24h; production database: <=5m WAL; object storage: provider policy | PITR and object consistency restore tests |
+| Audit availability | Audit chain is durable and independent of application logs | Replay chain and verify checkpoints after restore |
+| Outbox recovery | Pending/failed jobs retained and relayed after worker or Kafka recovery | Kill/restart test, backlog replay test |
+| Provider recovery | Ambiguous providers reconciled and circuit breakers recover safely | Timeout/retry/reconciliation tests |
+| Document recovery | Object metadata and object body reconciled | Storage/DB consistency audit |
+
+### Recovery architecture
+
+1. Back up PostgreSQL base data plus WAL continuously.
+2. Restore to an isolated recovery database and validate migrations/checksums.
+3. Restore MinIO/S3 objects and reconcile `Document.storage_path` and `file_sha256`.
+4. Restore Redis only if it is a cache; never treat Redis as the source of truth.
+5. Replay outbox records in chronological order with idempotent consumer IDs.
+6. Resume Kafka consumer groups with no duplicate state transitions.
+7. Re-run audit verifier for every tenant and compare signed checkpoint roots.
+8. Mark provider transactions pending/ambiguous and run reconciliation.
+9. Return traffic to API only after `/ready` verifies all critical dependencies.
+
+### DRD scenarios
+
+| Scenario | Required action |
+|---|---|
+| Single API instance failure | Load balancer removes instance; another replica serves traffic |
+| Database primary failure | Promote standby, redirect connection, replay WAL, validate chain |
+| Redis failure | Serve with outage-safe cache behavior; restore shared idempotency |
+| Worker failure | Outbox remains pending/retriable; restart worker and replay |
+| Kafka failure | Outbox remains durable; relay/Kafka publish retries; no silent loss |
+| Object storage failure | Reject uploads safely; retain metadata; reconcile restored objects |
+| Region outage | Switch DNS/traffic only after data replication and readiness checks |
+| Ransomware/data tamper | Restore validated backup; preserve original tampered evidence; audit verification |
+
+### DRD validation
+
+- quarterly restore of a recent backup
+- annual full regional failover
+- worker and provider fail injection
+- database PITR at least monthly in production
+- object consistency reconciliation
+- audit chain verification after every recovery
+- documented rollback and stop-traffic procedure
+
+## Design patterns
+
+| Pattern | Implementation in FEONK |
+|---|---|
+| Middleware chain | Tenant, idempotency, logging, CORS, and exception handling |
+| Dependency injection | FastAPI dependencies for auth, permissions, and database sessions |
+| Repository/service separation | API routes, core engines, SQLAlchemy entities, and provider adapters |
+| Strategy/adaptor | Pluggable PAN, Aadhaar, DigiLocker, and other provider implementations |
+| State machine | Explicit application status transitions with version assertions |
+| Optimistic locking | Application `version` field and expected version checks |
+| Transactional outbox | Domain state/outbox write in the same database transaction |
+| At-least-once delivery | Durable outbox plus idempotent consumers and retries |
+| Circuit breaker | Provider health and failure threshold handling |
+| Cache-aside | Redis support and provider deduplication intent |
+| Envelope encryption | PII keys and versioned encrypted field strings |
+| Append-only audit chain | HMAC-linked tenant sequence records and checkpoints |
+| Correlation/context | `X-Correlation-ID`, tenant context variable, and structured logs |
+| Health/readiness separation | `/health` and future dependency-aware `/ready` |
+| Contract-first API | OpenAPI source and generated TypeScript integration artifacts |
+
+## Validation and test methodology
+
+| Method | Scope | Acceptance rule |
+|---|---|---|
+| Unit tests | engines, parsing, encryption, audit, state, RBAC | all cases pass; no skipped core security cases |
+| Integration tests | API/database/storage/provider lifecycle | end-to-end success and failure paths pass |
+| Concurrency tests | decisions, submissions, locks | no double decisions or lost transitions |
+| Property/fuzz tests | PAN/Aadhaar fields and parsing | no crash or false government confirmation |
+| Cross-tenant attack tests | every tenant-scoped endpoint/query | 0 cross-tenant reads/writes |
+| Contract tests | OpenAPI and frontend kit | no breaking or ungenerated schema drift |
+| PII/log tests | requests, responses, stdout, metrics | 0 PAN/Aadhaar/email/phone/secret matches |
+| Provider tests | mock/sandbox/live branches | mode and evidence always explicit |
+| OCR benchmark tests | field-level precision/recall/CER | repository-published baseline and no regression |
+| Tamper tests | deleted/modified/reordered audit records | immediate verification failure |
+| Forensics tests | binary signatures, ratio, PAN fields | tampered/quarantined evidence is routed correctly |
+| Load tests | API p95/p99, worker backlog, pool saturation | meets RTO/SLO thresholds |
+| Failover tests | database, Redis, Kafka, worker, storage | no silent loss and measured RPO/RTO |
+| Security assessment | dependencies, secrets, headers, TLS | no critical/high unresolved findings |
+| Restore tests | database, objects, outbox, audit | valid chain and reconciled storage |
+
+## Cost model
+
+Costs must be measured per tenant and per verification. A billing model should track infrastructure cost, third-party provider cost, storage, and human compliance review.
+
+| Cost category | Metering recommendation | Primary controls |
+|---|---|---|
+| API compute | CPU/RAM hours and replicas | autoscale replicas, timeouts, request size limits |
+| Database | CPU/storage/IOPS/backup/PITR | pooling, indexes, archive, read replicas |
+| Redis | memory/throughput/HA | bounded TTL, key eviction, replication |
+| Object storage | bytes stored, API operations, egress | lifecycle/archive policy, presigned upload limits |
+| Kafka | throughput, retained GB, partitions | batch, retention, dead-letter lifecycle |
+| OCR/ML | worker CPU/GPU and document count | lazy model loading, queue batches, escalation threshold |
+| Providers | successful + attempted external calls | dedupe, cache, circuit breaker, reconciliation |
+| Monitoring | log ingestion, metrics cardinality, retention | scrub/redact, bounded labels, tiered retention |
+| Compliance | reviewer minutes and second approvals | SLA queue, batching, automation on low-risk cases |
+| DR/HA | standby, cross-region transfer, snapshots | tiered RPO/RTO and tested retention |
+
+Formula examples:
+
+```text
+Infrastructure cost/verification =
+  API compute +
+  database I/O/storage +
+  document storage +
+  OCR compute +
+  worker compute +
+  monitoring share
+
+Total platform cost/verification =
+  infrastructure cost/verification +
+  provider call cost +
+  reconciliation cost +
+  reviewer cost
+
+Provider savings =
+  external API calls avoided by cache/deduplication × provider unit cost
+
+Monthly run cost =
+  fixed HA infrastructure +
+  variable request/document/worker/provider/egress usage
+```
+
+Do not add provider pricing as a fixed code constant. Provider rates, taxes, minimum commitments, sandbox pricing, and SLA contracts vary and must be loaded from contract/configuration or finance metadata.
+
+### Indicative local development cost
+
+Docker lite can run on one 8 GB developer machine but is not an HA or production sizing reference. Cloud/staging/production costs vary by region and managed service choice. Before procurement:
+
+1. run a 30-minute load test
+2. estimate peak and average KYC volume
+3. measure provider calls and document/OCR ratios
+4. add 30-50% burst capacity and 20% infrastructure reserve
+5. compare PostgreSQL, Redis, object storage, Kafka, log retention, and egress quotes
+6. include backup/PITR/DR and security operations in the annual cost
+
 ## Exceptions and failure handling
 
 | Failure | Behavior |

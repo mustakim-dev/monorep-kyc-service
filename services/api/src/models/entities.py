@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import (
-    Column, String, Integer, DateTime, Boolean, JSON, Enum, ForeignKey, UniqueConstraint, Index, Text
+    Column, String, Integer, Float, DateTime, Boolean, JSON, Enum, ForeignKey, UniqueConstraint, Index, Text
 )
 from sqlalchemy.orm import relationship
 from services.api.src.core.database import Base
@@ -186,3 +186,314 @@ class OutboxMessage(Base):
     error_message = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
     dispatched_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class FraudAssessment(Base):
+    __tablename__ = "fraud_assessments"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    transaction_id = Column(String(128), nullable=False, index=True)
+    fraud_score = Column(Float, nullable=False)
+    risk_level = Column(String(16), nullable=False, index=True)
+    model_version = Column(String(32), nullable=False)
+    status = Column(String(32), nullable=False, default="COMPLETED")
+    risk_factors = Column(JSON, nullable=True)
+    features_snapshot = Column(JSON, nullable=True)
+    latency_ms = Column(Float, nullable=True)
+    analyst_label = Column(String(32), nullable=True) # TRUE_POSITIVE | FALSE_POSITIVE | UNCERTAIN
+    analyst_feedback_notes = Column(Text, nullable=True)
+    feedback_by = Column(String(64), nullable=True)
+    feedback_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    __table_args__ = (
+        Index("ix_fraud_tenant_txn", "tenant_id", "transaction_id"),
+    )
+
+
+class LegalEntity(Base):
+    __tablename__ = "legal_entities"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    application_id = Column(String(36), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False, unique=True)
+    legal_name = Column(String(250), nullable=False)
+    trade_name = Column(String(250), nullable=True)
+    constitution_type = Column(String(50), nullable=False)
+    encrypted_entity_pan = Column(Text, nullable=True)
+    encrypted_cin = Column(Text, nullable=True)
+    encrypted_llpin = Column(Text, nullable=True)
+    encrypted_gstin = Column(Text, nullable=True)
+    encrypted_udyam_number = Column(Text, nullable=True)
+    date_of_incorporation = Column(String(16), nullable=True)
+    nature_of_business = Column(String(250), nullable=False)
+    country_of_incorporation = Column(String(2), nullable=False, default="IN")
+    entity_status = Column(String(32), nullable=False, default="PENDING")
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    authorised_persons = relationship("EntityAuthorisedPerson", back_populates="entity", cascade="all, delete-orphan")
+    beneficial_owners = relationship("BeneficialOwner", back_populates="entity", cascade="all, delete-orphan")
+
+
+class EntityAuthorisedPerson(Base):
+    __tablename__ = "entity_authorised_persons"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    entity_id = Column(String(36), ForeignKey("legal_entities.id", ondelete="CASCADE"), nullable=False)
+    full_name = Column(String(250), nullable=False)
+    role = Column(String(40), nullable=False)  # DIRECTOR, PARTNER, TRUSTEE, KARTA, AUTHORISED_SIGNATORY
+    encrypted_pan = Column(Text, nullable=True)
+    authority_document_ref = Column(String(128), nullable=True)
+    verification_status = Column(String(32), nullable=False, default="PENDING")
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    entity = relationship("LegalEntity", back_populates="authorised_persons")
+
+
+class BeneficialOwner(Base):
+    __tablename__ = "beneficial_owners"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    entity_id = Column(String(36), ForeignKey("legal_entities.id", ondelete="CASCADE"), nullable=False, index=True)
+    full_name = Column(String(250), nullable=False)
+    ownership_percentage = Column(Float, nullable=True)
+    voting_right_percentage = Column(Float, nullable=True)
+    control_type = Column(String(40), nullable=False)
+    is_direct_owner = Column(Boolean, default=False, nullable=False)
+    is_indirect_owner = Column(Boolean, default=False, nullable=False)
+    is_senior_managing_official = Column(Boolean, default=False, nullable=False)
+    ownership_chain = Column(JSON, nullable=True)
+    verification_status = Column(String(32), nullable=False, default="PENDING")
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    entity = relationship("LegalEntity", back_populates="beneficial_owners")
+
+
+class EntityOwnershipLink(Base):
+    __tablename__ = "entity_ownership_links"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    root_entity_id = Column(String(36), ForeignKey("legal_entities.id", ondelete="CASCADE"), nullable=False, index=True)
+    owner_id = Column(String(64), nullable=False)
+    owner_name = Column(String(250), nullable=False)
+    owner_is_natural_person = Column(Boolean, default=True, nullable=False)
+    target_id = Column(String(64), nullable=False)
+    ownership_percentage = Column(Float, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class CustomerAddress(Base):
+    __tablename__ = "customer_addresses"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    application_id = Column(String(36), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False, index=True)
+    address_type = Column(String(30), nullable=False)
+    address_line_1 = Column(String(200), nullable=False)
+    address_line_2 = Column(String(200), nullable=True)
+    landmark = Column(String(150), nullable=True)
+    city = Column(String(100), nullable=False)
+    district = Column(String(100), nullable=True)
+    state_code = Column(String(10), nullable=False)
+    postal_code = Column(String(10), nullable=False)
+    country_code = Column(String(2), nullable=False, default="IN")
+    proof_document_id = Column(String(36), nullable=True)
+    verification_status = Column(String(30), nullable=False, default="PENDING")
+    verified_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class CustomerConsent(Base):
+    __tablename__ = "customer_consents"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    application_id = Column(String(36), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False, index=True)
+    purpose = Column(String(100), nullable=False)
+    notice_version = Column(String(50), nullable=False)
+    consent_status = Column(Boolean, nullable=False, default=True)
+    captured_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    withdrawn_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class VcipSession(Base):
+    __tablename__ = "v_cip_sessions"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    application_id = Column(String(36), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False, index=True)
+    officer_id = Column(String(64), nullable=False)
+    liveness_passed = Column(Boolean, nullable=True)
+    geo_lat = Column(Float, nullable=True)
+    geo_lon = Column(Float, nullable=True)
+    in_india = Column(Boolean, nullable=True)
+    recording_reference = Column(String(255), nullable=True)
+    status = Column(String(32), nullable=False, default="INITIATED")
+    started_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class ScreeningCase(Base):
+    __tablename__ = "screening_cases"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    application_id = Column(String(36), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False, index=True)
+    screening_status = Column(String(32), nullable=False, default="PENDING")
+    list_version = Column(String(64), nullable=False, default="UN-OFAC-UAPA-2026.11")
+    provider_name = Column(String(64), nullable=False, default="FEONK_AML_SANDBOX")
+    screened_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    matches = relationship("ScreeningMatch", back_populates="case", cascade="all, delete-orphan")
+
+
+class ScreeningMatch(Base):
+    __tablename__ = "screening_matches"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    case_id = Column(String(36), ForeignKey("screening_cases.id", ondelete="CASCADE"), nullable=False, index=True)
+    list_source = Column(String(64), nullable=False)
+    matched_name = Column(String(250), nullable=False)
+    match_score = Column(Float, nullable=False)
+    disposition = Column(String(32), nullable=False, default="UNRESOLVED")
+    disposition_reason = Column(Text, nullable=True)
+    resolved_by = Column(String(64), nullable=True)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+
+    case = relationship("ScreeningCase", back_populates="matches")
+
+
+class PeriodicKycReview(Base):
+    __tablename__ = "periodic_kyc_reviews"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    application_id = Column(String(36), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False, index=True)
+    risk_category = Column(String(16), nullable=False)  # HIGH, MEDIUM, LOW
+    interval_years = Column(Integer, nullable=False)    # 2, 8, or 10 per RBI rules
+    last_kyc_updated_at = Column(DateTime(timezone=True), nullable=False)
+    next_kyc_due_at = Column(DateTime(timezone=True), nullable=False)
+    review_status = Column(String(32), nullable=False, default="SCHEDULED")
+    advance_notice_count = Column(Integer, nullable=False, default=0)
+    reminder_count = Column(Integer, nullable=False, default=0)
+    last_notice_at = Column(DateTime(timezone=True), nullable=True)
+    last_reminder_at = Column(DateTime(timezone=True), nullable=True)
+    review_completed_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_by = Column(String(64), nullable=True)
+    policy_version = Column(String(32), nullable=False, default="RBI-KYC-2026.1")
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class ApiKey(Base):
+    __tablename__ = "api_keys"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    key_prefix = Column(String(32), nullable=False, index=True)
+    key_hash = Column(String(64), nullable=False, unique=True)
+    role = Column(String(32), nullable=False, default="API_CLIENT")
+    is_active = Column(Boolean, nullable=False, default=True)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class Tenant(Base):
+    __tablename__ = "tenants"
+
+    id = Column(String(64), primary_key=True)
+    name = Column(String(200), nullable=False)
+    jurisdiction_code = Column(String(8), nullable=False, default="IN")
+    policy_version = Column(String(32), nullable=False, default="RBI-KYC-2026.1")
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class WebhookEndpoint(Base):
+    __tablename__ = "webhook_endpoints"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    url = Column(String(500), nullable=False)
+    event_types = Column(JSON, nullable=False)
+    encrypted_signing_secret = Column(Text, nullable=False)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class WebhookDelivery(Base):
+    __tablename__ = "webhook_deliveries"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    endpoint_id = Column(String(36), ForeignKey("webhook_endpoints.id", ondelete="CASCADE"), nullable=False, index=True)
+    event_type = Column(String(64), nullable=False)
+    payload = Column(JSON, nullable=False)
+    status = Column(String(32), nullable=False, default="PENDING") # PENDING | DELIVERED | FAILED
+    http_status = Column(Integer, nullable=True)
+    attempt_count = Column(Integer, nullable=False, default=0)
+    last_error = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    delivered_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class DataRetentionPolicy(Base):
+    __tablename__ = "data_retention_policies"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    jurisdiction_code = Column(String(8), nullable=False, default="IN")
+    record_category = Column(String(64), nullable=False) # KYC_IDENTITY | TRANSACTION_FRAUD | AUDIT_LOGS
+    retention_days = Column(Integer, nullable=False, default=1825) # 5 years (PMLA Sec 12)
+    legal_hold_enabled = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class FraudRule(Base):
+    __tablename__ = "fraud_rules"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    rule_code = Column(String(64), nullable=False)
+    name = Column(String(150), nullable=False)
+    rule_type = Column(String(32), nullable=False) # VELOCITY | GEO_ANOMALY | DEVICE_FINGERPRINT
+    threshold_config = Column(JSON, nullable=False)
+    risk_points = Column(Integer, nullable=False, default=25)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "rule_code", name="uq_tenant_fraud_rule_code"),
+        Index("ix_fraud_rules_tenant_type", "tenant_id", "rule_type"),
+    )
+
+
+class ComplianceAlert(Base):
+    __tablename__ = "compliance_alerts"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    assessment_id = Column(String(36), ForeignKey("fraud_assessments.id", ondelete="CASCADE"), nullable=False, index=True)
+    transaction_id = Column(String(128), nullable=False, index=True)
+    severity = Column(String(16), nullable=False, default="HIGH") # HIGH | CRITICAL
+    fraud_score = Column(Float, nullable=False)
+    triggered_rules = Column(JSON, nullable=True)
+    notification_status = Column(String(32), nullable=False, default="QUEUED") # QUEUED | SENT | FAILED
+    notification_channels = Column(JSON, nullable=True)
+    status = Column(String(32), nullable=False, default="OPEN") # OPEN | ACKNOWLEDGED | ESCALATED | RESOLVED
+    acknowledged_by = Column(String(64), nullable=True)
+    acknowledged_at = Column(DateTime(timezone=True), nullable=True)
+    resolution_notes = Column(Text, nullable=True)
+    resolved_by = Column(String(64), nullable=True)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    __table_args__ = (
+        Index("ix_compliance_alerts_tenant_status", "tenant_id", "status"),
+    )

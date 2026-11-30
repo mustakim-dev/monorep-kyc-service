@@ -204,6 +204,41 @@ Every API request from your frontend client or backend server to FEONK KYC must 
 
 ---
 
+### Flow 6: Real-Time AI Transaction Fraud Scoring
+
+- **Endpoint:** `POST /fraud/score` (or `/api/v1/fraud/score`)
+- **Request Payload:**
+```json
+{
+  "transaction_id": "TXN1001",
+  "amount": 15000,
+  "transaction_hour": 2,
+  "transaction_frequency": 8,
+  "is_new_device": true,
+  "is_new_location": true
+}
+```
+- **Response Payload (`200 OK`):**
+```json
+{
+  "transaction_id": "TXN1001",
+  "fraud_score": 0.9699,
+  "risk_level": "HIGH",
+  "model_version": "v1",
+  "assessment_id": "e4d12b7c-...",
+  "risk_factors": [
+    "Unrecognized new device combined with new location",
+    "High transaction velocity (8 txns in window)",
+    "Unusual off-hours transaction at hour 2:00",
+    "Amount is 10.0x above baseline average"
+  ]
+}
+```
+- **Risk Thresholds:** `LOW` (`0.00–0.29`), `MEDIUM` (`0.30–0.69`), `HIGH` (`0.70–1.00`).
+- **History Lookup:** `GET /fraud/assessments/{transaction_id}` retrieves persisted scores scoped by `X-Tenant-ID`.
+
+---
+
 ## 4. TypeScript Client SDK Example
 
 ```typescript
@@ -244,5 +279,18 @@ async function createKycCase() {
     email: 'aarav.sharma@example.com'
   });
   console.log('Created Application ID:', application.id);
+}
+
+// 3. Real-Time Transaction Fraud Scoring
+async function scoreTransaction() {
+  const fraudResult = await client.scoreTransactionFraud({
+    transaction_id: 'TXN1001',
+    amount: 15000,
+    transaction_hour: 2,
+    transaction_frequency: 8,
+    is_new_device: true,
+    is_new_location: true
+  });
+  console.log(`Risk Level: ${fraudResult.risk_level} (${fraudResult.fraud_score})`);
 }
 ```

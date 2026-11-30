@@ -12,7 +12,10 @@ import {
   VerificationResponse,
   RiskAssessmentReport,
   QueueHealthResponse,
-  HealthCheckResponse
+  HealthCheckResponse,
+  FraudScoreRequest,
+  FraudScoreResponse,
+  FraudAssessmentHistoryItem
 } from './types';
 
 export interface FeonkClientOptions {
@@ -157,5 +160,16 @@ export class FeonkKycClient {
       method: 'POST',
       body: JSON.stringify(payload)
     });
+  }
+
+  async scoreTransactionFraud(payload: FraudScoreRequest): Promise<FraudScoreResponse> {
+    return this.request<FraudScoreResponse>('/fraud/score', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  }
+
+  async getTransactionFraudAssessments(transactionId: string): Promise<FraudAssessmentHistoryItem[]> {
+    return this.request<FraudAssessmentHistoryItem[]>(`/fraud/assessments/${encodeURIComponent(transactionId)}`);
   }
 }

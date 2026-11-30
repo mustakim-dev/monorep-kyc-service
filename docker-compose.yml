@@ -65,13 +65,16 @@ services:
       FEONK_EXECUTION_MODE: ${FEONK_EXECUTION_MODE:-sync_dev}
       POSTGRES_URL: postgresql+asyncpg://${POSTGRES_USER:-feonk_user}:${POSTGRES_PASSWORD:-feonk_secret_pass}@feonk-postgres:5432/${POSTGRES_DB:-feonk_kyc}
       REDIS_URL: redis://feonk-redis:6379/0
-      MINIO_ENDPOINT: feonk-minio:9000
+      MINIO_ENDPOINT: feonk-minio:9090
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-feonk_minio}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-feonk_minio_pass}
       MINIO_BUCKET: ${MINIO_BUCKET:-feonk-documents}
       MINIO_SECURE: "false"
       PII_MASTER_KEY: ${PII_MASTER_KEY:-feonk_32_byte_master_secret_key_1234}
       AUDIT_HMAC_KEY: ${AUDIT_HMAC_KEY:-feonk_audit_hmac_secret_key_5678}
+      CLAMAV_ENABLED: ${CLAMAV_ENABLED:-false}
+      CLAMAV_HOST: ${CLAMAV_HOST:-feonk-clamav}
+      CLAMAV_PORT: ${CLAMAV_PORT:-3310}
     ports:
       - "${API_PORT:-8000}:8000"
     healthcheck:
@@ -126,6 +129,39 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: feonk-kafka:9092
       PII_MASTER_KEY: ${PII_MASTER_KEY:-feonk_32_byte_master_secret_key_1234}
 
+  feonk-verification-worker:
+    build:
+      context: .
+      dockerfile: services/workers/Dockerfile
+    container_name: feonk-verification-worker
+    profiles: ["full"]
+    command: ["python", "-m", "services.workers.src.verification_worker"]
+    depends_on:
+      feonk-kafka:
+        condition: service_healthy
+      feonk-postgres:
+        condition: service_healthy
+    environment:
+      FEONK_PROFILE: full
+      POSTGRES_URL: postgresql+asyncpg://${POSTGRES_USER:-feonk_user}:${POSTGRES_PASSWORD:-feonk_secret_pass}@feonk-postgres:5432/${POSTGRES_DB:-feonk_kyc}
+      KAFKA_BOOTSTRAP_SERVERS: feonk-kafka:9092
+      PII_MASTER_KEY: ${PII_MASTER_KEY:-feonk_32_byte_master_secret_key_1234}
+
+  feonk-audit-worker:
+    build:
+      context: .
+      dockerfile: services/workers/Dockerfile
+    container_name: feonk-audit-worker
+    profiles: ["full"]
+    command: ["python", "-m", "services.workers.src.audit_worker"]
+    depends_on:
+      feonk-postgres:
+        condition: service_healthy
+    environment:
+      FEONK_PROFILE: full
+      POSTGRES_URL: postgresql+asyncpg://${POSTGRES_USER:-feonk_user}:${POSTGRES_PASSWORD:-feonk_secret_pass}@feonk-postgres:5432/${POSTGRES_DB:-feonk_kyc}
+      AUDIT_HMAC_KEY: ${AUDIT_HMAC_KEY:-feonk_audit_hmac_secret_key_5678}
+
   # ----------------------------------------------------------------------
   # Observability, Metrics & Log Aggregation (Prometheus, Grafana, Loki, Kafka UI)
   # ----------------------------------------------------------------------
@@ -174,8 +210,7 @@ services:
       - GF_SECURITY_ADMIN_USER=admin
       - GF_SECURITY_ADMIN_PASSWORD=admin
       - GF_USERS_ALLOW_SIGN_UP=false
-      - GF_AUTH_ANONYMOUS_ENABLED=true
-      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_AUTH_ANONYMOUS_ENABLED=false
     volumes:
       - ./deploy/monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
       - ./deploy/monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards
@@ -195,6 +230,24 @@ services:
     environment:
       - KAFKA_CLUSTERS_0_NAME=feonk-kafka-cluster
       - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=feonk-kafka:9092
+
+  feonk-nginx:
+    image: nginx:1.27-alpine
+    container_name: feonk-nginx
+    profiles: ["full"]
+    ports:
+      - "80:80"
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - feonk-api
+
+  feonk-clamav:
+    image: clamav/clamav:stable
+    container_name: feonk-clamav
+    profiles: ["full"]
+    ports:
+      - "3310:3310"
 
 volumes:
   postgres-data:

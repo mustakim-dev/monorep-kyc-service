@@ -22,7 +22,7 @@ class TenantIsolationMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         # Exclude public and operational paths
         if (
-            request.url.path in ["/health", "/docs", "/openapi.json", "/redoc", "/", "/console", "/metrics", "/favicon.ico", "/api/v1/ocr/scan"]
+            request.url.path in ["/health", "/ready", "/docs", "/openapi.json", "/redoc", "/db-docs", "/", "/console", "/metrics", "/favicon.ico", "/api/v1/ocr/scan"]
             or request.url.path.startswith("/api/v1/digilocker")
         ):
             # If tenant header is present, bind it, else allow callback to extract it from state

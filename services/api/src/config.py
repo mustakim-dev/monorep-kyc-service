@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379/0"
     
     # MinIO / S3 Object Storage
+    STORAGE_BACKEND: str = "local" # "local" | "s3"
+    AWS_REGION: str = "ap-south-1"
+    S3_KMS_KEY_ID: Optional[str] = None
     MINIO_ENDPOINT: str = "localhost:9000"
     MINIO_ACCESS_KEY: str = "feonk_minio"
     MINIO_SECRET_KEY: str = "feonk_minio_pass"
@@ -31,8 +34,25 @@ class Settings(BaseSettings):
     
     # Security & Cryptography Keys
     PII_MASTER_KEY: str = "feonk_32_byte_master_secret_key_1234" # 32-byte key for AES-GCM-256
+    PII_ACTIVE_KEY_VERSION: str = "v1"
+    PII_KEY_RING: Optional[str] = None # Optional comma-separated v1:key1,v2:key2 for key rotation
     AUDIT_HMAC_KEY: str = "feonk_audit_hmac_secret_key_5678"
     JWT_SECRET: str = "feonk_jwt_dev_secret_key_9999_32b_long_hmac_sec!"
+    CORS_ALLOWED_ORIGINS: str = "http://localhost:3000,http://localhost:8000,http://127.0.0.1:8000"
+
+    def validate_production_secrets(self) -> None:
+        """Fail closed if default development secrets are used in production."""
+        if self.FEONK_ENV.lower() == "production":
+            insecure_defaults = {
+                "PII_MASTER_KEY": "feonk_32_byte_master_secret_key_1234",
+                "AUDIT_HMAC_KEY": "feonk_audit_hmac_secret_key_5678",
+                "JWT_SECRET": "feonk_jwt_dev_secret_key_9999_32b_long_hmac_sec!",
+            }
+            for key_name, default_val in insecure_defaults.items():
+                if getattr(self, key_name) == default_val:
+                    raise RuntimeError(
+                        f"FATAL SECURITY ERROR: Default development secret '{key_name}' cannot be used when FEONK_ENV=production."
+                    )
 
     # Government Provider Configuration (PAN / Aadhaar / Passport)
     PAN_PROVIDER_MODE: str = "sandbox" # "sandbox" | "live" | "mock"
@@ -63,6 +83,16 @@ class Settings(BaseSettings):
     DIGILOCKER_AUTH_URL: str = "https://digilocker.meripehchan.gov.in/public/oauth2/1/authorize"
     DIGILOCKER_TOKEN_URL: str = "https://digilocker.meripehchan.gov.in/public/oauth2/1/token"
     DIGILOCKER_DOC_URL: str = "https://digilocker.meripehchan.gov.in/public/oauth2/1/xml/eaadhaar"
+
+    # Transaction Fraud Detection ML Engine
+    FRAUD_MODEL_VERSION: str = "v1"
+    FRAUD_ARTIFACT_DIR: str = "ml/artifacts"
+    FRAUD_THRESHOLD_MEDIUM: float = 0.30
+    FRAUD_THRESHOLD_HIGH: float = 0.70
+
+    # AML & Sanctions Screening
+    AML_PROVIDER_MODE: str = "sandbox" # "sandbox" | "live"
+    AML_PROVIDER_API_KEY: Optional[str] = None
 
     model_config = SettingsConfigDict(
         env_file=".env",

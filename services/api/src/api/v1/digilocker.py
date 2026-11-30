@@ -1,11 +1,13 @@
 import re
 import time
+import json
 import base64
 import hashlib
 import hmac
 import secrets
 from typing import Dict, Any, Optional, Tuple
 from datetime import datetime
+import redis.asyncio as aioredis
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
 from fastapi.responses import RedirectResponse, JSONResponse
@@ -15,15 +17,74 @@ from sqlalchemy import select
 
 from services.api.src.config import settings
 from services.api.src.core.database import get_db_session
-from services.api.src.models.entities import Application, Document, Verification
+from datetime import datetime, timezone
+from services.api.src.models.entities import Application, Document, Verification, AuditLog
 from services.api.src.core.security import encryptor
-from services.api.src.core.audit import audit_chain
+from services.api.src.core.auth import get_current_user, UserClaims
+from services.api.src.core.audit import audit_chain, GENESIS_HASH
 from services.api.src.core.providers import AadhaarOfflineXMLProvider, AadhaarSecureQRProvider
 
 router = APIRouter(prefix="/digilocker", tags=["Direct Government DigiLocker (₹0 / OTP Flow)"])
 
-# In-memory session store for pending OTP verification sessions
+# Session store for pending OTP verification sessions (Redis primary + memory fallback)
 _OTP_SESSIONS: Dict[str, Dict[str, Any]] = {}
+_REDIS_CLIENT: Optional[aioredis.Redis] = None
+_REDIS_CHECKED = False
+
+
+async def _get_redis() -> Optional[aioredis.Redis]:
+    global _REDIS_CLIENT, _REDIS_CHECKED
+    if _REDIS_CLIENT is not None:
+        return _REDIS_CLIENT
+    if _REDIS_CHECKED and settings.FEONK_ENV != "production":
+        return None
+    _REDIS_CHECKED = True
+    try:
+        client = aioredis.from_url(
+            settings.REDIS_URL,
+            encoding="utf-8",
+            decode_responses=True,
+            socket_connect_timeout=0.3,
+            socket_timeout=0.3,
+        )
+        await client.ping()
+        _REDIS_CLIENT = client
+        return client
+    except Exception:
+        return None
+
+
+async def _save_otp_session(session_id: str, data: Dict[str, Any], ttl: int = 600) -> None:
+    redis_conn = await _get_redis()
+    if redis_conn is not None:
+        try:
+            await redis_conn.set(f"feonk:dl:otp:{session_id}", json.dumps(data), ex=ttl)
+            return
+        except Exception:
+            pass
+    _OTP_SESSIONS[session_id] = data
+
+
+async def _load_otp_session(session_id: str) -> Optional[Dict[str, Any]]:
+    redis_conn = await _get_redis()
+    if redis_conn is not None:
+        try:
+            raw = await redis_conn.get(f"feonk:dl:otp:{session_id}")
+            if raw:
+                return json.loads(raw)
+        except Exception:
+            pass
+    return _OTP_SESSIONS.get(session_id)
+
+
+async def _delete_otp_session(session_id: str) -> None:
+    redis_conn = await _get_redis()
+    if redis_conn is not None:
+        try:
+            await redis_conn.delete(f"feonk:dl:otp:{session_id}")
+        except Exception:
+            pass
+    _OTP_SESSIONS.pop(session_id, None)
 
 def _generate_pkce_pair():
     """Generate PKCE code_verifier and S256 code_challenge."""
@@ -119,6 +180,7 @@ class VerifyOTPPayload(BaseModel):
 
 class DigiLockerVerificationResult(BaseModel):
     status: str
+    execution_mode: str = "sandbox"
     verification_source: str
     is_government_authenticated: bool
     cost_incurred: str
@@ -214,12 +276,21 @@ async def digilocker_oauth_callback(
 
 
 @router.post("/request-otp", response_model=RequestOTPResponse)
-async def request_digilocker_otp(payload: RequestOTPPayload):
+async def request_digilocker_otp(
+    payload: RequestOTPPayload,
+    claims: UserClaims = Depends(get_current_user),
+):
     """
     Initiate Direct Government DigiLocker Aadhaar OTP Session.
     Validates identity format and triggers simulated or official UIDAI OTP
     to the citizen's registered mobile number and email.
     """
+    if settings.DIGILOCKER_PROVIDER_MODE == "production" and (not settings.DIGILOCKER_CLIENT_ID or not settings.DIGILOCKER_CLIENT_SECRET):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Production DigiLocker credentials (DIGILOCKER_CLIENT_ID / DIGILOCKER_CLIENT_SECRET) are not configured."
+        )
+
     if not payload.aadhaar_number and not payload.pan_number:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -231,18 +302,18 @@ async def request_digilocker_otp(payload: RequestOTPPayload):
     last_four = clean_aadhaar[-4:]
 
     # Session valid for 10 minutes (600 seconds)
-    _OTP_SESSIONS[session_id] = {
+    await _save_otp_session(session_id, {
         "session_id": session_id,
         "aadhaar_number": payload.aadhaar_number or "2003 1377 4043",
         "pan_number": payload.pan_number or "ABCDE1234F",
         "phone_number": payload.phone_number,
         "email": payload.email,
         "application_id": payload.application_id,
-        "tenant_id": payload.tenant_id or "tenant_fintech_alpha",
+        "tenant_id": claims.tenant_id,
         "expected_otp": "123456", # Standard test vector
         "created_at": time.time(),
         "expires_at": time.time() + 600
-    }
+    })
 
     return RequestOTPResponse(
         session_id=session_id,
@@ -257,6 +328,7 @@ async def request_digilocker_otp(payload: RequestOTPPayload):
 @router.post("/verify-otp", response_model=DigiLockerVerificationResult)
 async def verify_digilocker_otp_and_pull_document(
     payload: VerifyOTPPayload,
+    claims: UserClaims = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session)
 ):
     """
@@ -267,7 +339,7 @@ async def verify_digilocker_otp_and_pull_document(
     4. Auto-updates application in DB (encrypted with AES-GCM-256).
     5. Performs verifiable zero-retention deletion of raw temporary XML.
     """
-    sess = _OTP_SESSIONS.get(payload.session_id)
+    sess = await _load_otp_session(payload.session_id)
     if not sess:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -275,7 +347,7 @@ async def verify_digilocker_otp_and_pull_document(
         )
 
     if time.time() > sess.get("expires_at", 0):
-        _OTP_SESSIONS.pop(payload.session_id, None)
+        await _delete_otp_session(payload.session_id)
         raise HTTPException(
             status_code=status.HTTP_410_GONE,
             detail="Government OTP expired (valid for 10 minutes). Please request a fresh OTP."
@@ -298,7 +370,12 @@ async def verify_digilocker_otp_and_pull_document(
     address = "Abdul Rauf Ansari, Bhavedepur Ward No 23, Sitamarhi, Bihar 843302"
 
     app_id = sess.get("application_id")
-    tenant_id = sess.get("tenant_id", "tenant_fintech_alpha")
+    tenant_id = claims.tenant_id
+    if sess.get("tenant_id") and sess.get("tenant_id") != tenant_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Security Violation: Session tenant mismatch."
+        )
     app_updated = False
 
     if app_id:
@@ -348,20 +425,41 @@ async def verify_digilocker_otp_and_pull_document(
             session.add(verified_doc)
 
             # Record cryptographic audit chain event
-            audit_chain.record_event(
+            last_log_stmt = (
+                select(AuditLog)
+                .where(AuditLog.tenant_id == tenant_id)
+                .order_by(AuditLog.sequence_number.desc())
+                .limit(1)
+            )
+            last_log_res = await session.execute(last_log_stmt)
+            last_log = last_log_res.scalar_one_or_none()
+            next_seq = (last_log.sequence_number + 1) if last_log else 1
+            prev_hash = last_log.event_hash if last_log else GENESIS_HASH
+            now_iso = datetime.now(timezone.utc).isoformat()
+            event_data = {
+                "action": "DIGILOCKER_OTP_VERIFIED",
+                "application_id": app_id,
+                "verification_source": "Government DigiLocker (MeitY/NeGD)",
+                "masked_aadhaar": masked_aadhaar,
+                "cost": "₹0.00",
+                "auth_mode": "UIDAI_OTP",
+            }
+            event_hash = audit_chain.calculate_event_hash(
+                prev_hash=prev_hash,
+                timestamp_iso=now_iso,
+                event_data=event_data,
                 tenant_id=tenant_id,
-                entity_type="application",
-                entity_id=app_id,
-                action="DIGILOCKER_OTP_VERIFIED",
+            )
+            session.add(AuditLog(
+                tenant_id=tenant_id,
+                sequence_number=next_seq,
+                event_type="DIGILOCKER_OTP_VERIFIED",
+                event_data=event_data,
                 actor_id="APPLICANT_UIDAI_OTP",
                 actor_role="CITIZEN",
-                metadata={
-                    "verification_source": "Government DigiLocker (MeitY/NeGD)",
-                    "masked_aadhaar": masked_aadhaar,
-                    "cost": "₹0.00",
-                    "auth_mode": "UIDAI_OTP"
-                }
-            )
+                prev_hash=prev_hash,
+                event_hash=event_hash,
+            ))
             await session.commit()
 
     # Cross-match phone with Aadhaar last 4 digits
@@ -373,7 +471,7 @@ async def verify_digilocker_otp_and_pull_document(
         phone_matched = phone_digits.endswith(clean_aadhaar[-4:])
 
     # Verifiable Zero-Retention Deletion: Wipe session
-    _OTP_SESSIONS.pop(payload.session_id, None)
+    await _delete_otp_session(payload.session_id)
 
     saved_contacts = {}
     if user_phone:
@@ -383,6 +481,7 @@ async def verify_digilocker_otp_and_pull_document(
 
     return DigiLockerVerificationResult(
         status="VERIFIED_SUCCESS",
+        execution_mode=settings.DIGILOCKER_PROVIDER_MODE,
         verification_source="Government of India - DigiLocker & UIDAI (Direct RO API)",
         is_government_authenticated=True,
         cost_incurred="₹0.00 (Free Government API)",

@@ -8,7 +8,7 @@ import random
 
 from services.api.src.core.database import get_db_session
 from services.api.src.models.entities import (
-    Application, ApplicationStatus, Review, DecisionType, OutboxStatus, Document, AuditLog
+    Application, ApplicationStatus, Review, DecisionType, OutboxStatus, Document, AuditLog, Verification
 )
 from services.api.src.core.auth import get_current_user, UserClaims, require_permission
 from services.api.src.core.security import encryptor
@@ -369,4 +369,55 @@ async def submit_decision(
         "decision": request.decision.value,
         "awaiting_second_approval": (app_entity.status == ApplicationStatus.PENDING_SECOND_APPROVAL),
         "is_override_logged": is_override
+    }
+
+
+@router.get("/{application_id}/tracking", status_code=status.HTTP_200_OK)
+async def get_application_verification_tracking(
+    application_id: str,
+    claims: UserClaims = Depends(require_permission("applications:read")),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """
+    Unified verification status tracker for AI-assisted KYC:
+    document upload -> OCR extraction -> provider verification -> risk scoring -> decision.
+    """
+    app_res = await session.execute(
+        select(Application).where(Application.id == application_id, Application.tenant_id == claims.tenant_id)
+    )
+    app_entity = app_res.scalar_one_or_none()
+    if not app_entity:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found")
+
+    docs_res = await session.execute(
+        select(Document).where(Document.application_id == application_id, Document.tenant_id == claims.tenant_id)
+    )
+    docs = list(docs_res.scalars().all())
+
+    vers_res = await session.execute(
+        select(Verification).where(Verification.application_id == application_id, Verification.tenant_id == claims.tenant_id)
+    )
+    vers = list(vers_res.scalars().all())
+
+    ocr_done = any(d.ocr_status == "completed" for d in docs)
+    malware_clean = bool(docs) and all(d.ocr_status != "quarantined" for d in docs)
+    provider_done = any(v.status == "SUCCESS" for v in vers)
+
+    return {
+        "application_id": app_entity.id,
+        "current_status": app_entity.status.value,
+        "version": app_entity.version,
+        "risk_score": app_entity.risk_score,
+        "risk_tier": app_entity.risk_tier,
+        "steps": {
+            "application_created": True,
+            "document_uploaded": len(docs) > 0,
+            "malware_clean": malware_clean,
+            "ocr_extracted": ocr_done,
+            "provider_verified": provider_done,
+            "risk_scored": app_entity.risk_score is not None,
+            "decision_completed": app_entity.status in [ApplicationStatus.APPROVED, ApplicationStatus.REJECTED],
+        },
+        "documents_count": len(docs),
+        "verifications_count": len(vers),
     }

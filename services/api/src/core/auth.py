@@ -5,8 +5,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Any
 from fastapi import Header, HTTPException, status, Depends
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+import hmac
 
 from services.api.src.config import settings
+from services.api.src.core.database import get_db_session
 
 class UserClaims(BaseModel):
     user_id: str
@@ -92,7 +96,8 @@ auth_service = AuthService(settings.JWT_SECRET)
 async def get_current_user(
     authorization: Optional[str] = Header(None),
     x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
-    x_tenant_id: Optional[str] = Header(None, alias="X-Tenant-ID")
+    x_tenant_id: Optional[str] = Header(None, alias="X-Tenant-ID"),
+    session: AsyncSession = Depends(get_db_session),
 ) -> UserClaims:
     """
     Extracts authenticated user claims from JWT Bearer or X-API-Key.
@@ -102,8 +107,8 @@ async def get_current_user(
 
     if authorization and authorization.startswith("Bearer "):
         token = authorization.split(" ", 1)[1]
-        # Friendly Developer Console test token handler for visual testing
-        if token.startswith("test_token_"):
+        # Friendly Developer Console test token handler ONLY in development
+        if settings.FEONK_ENV == "development" and token.startswith("test_token_"):
             actor = token.replace("test_token_", "")
             role = "REVIEWER" if "reviewer" in actor else "API_CLIENT"
             user_claims = UserClaims(
@@ -117,19 +122,32 @@ async def get_current_user(
     elif x_api_key:
         # Format: feonk_{mode}_{tenant_id}_{secret}
         parts = x_api_key.split("_")
-        if len(parts) >= 4 and parts[0] == "feonk":
-            tenant_from_key = parts[2]
-            user_claims = UserClaims(
-                user_id=f"service-account-{tenant_from_key}",
-                tenant_id=tenant_from_key,
-                role="API_CLIENT",
-                permissions=auth_service.get_default_permissions_for_role("API_CLIENT")
-            )
-        else:
+        if len(parts) < 4 or parts[0] != "feonk" or parts[1] not in ("live", "sandbox", "test"):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Malformed or invalid X-API-Key"
             )
+        from services.api.src.models.entities import ApiKey
+        key_hash = auth_service.hash_api_key(x_api_key)
+        stmt = select(ApiKey).where(ApiKey.key_hash == key_hash, ApiKey.is_active.is_(True))
+        res = await session.execute(stmt)
+        api_key_record = res.scalar_one_or_none()
+        if not api_key_record or not hmac.compare_digest(api_key_record.key_hash, key_hash):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or revoked X-API-Key"
+            )
+        if api_key_record.expires_at and api_key_record.expires_at < datetime.now(timezone.utc):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Expired X-API-Key"
+            )
+        user_claims = UserClaims(
+            user_id=f"service-account-{api_key_record.tenant_id}",
+            tenant_id=api_key_record.tenant_id,
+            role=api_key_record.role,
+            permissions=auth_service.get_default_permissions_for_role(api_key_record.role)
+        )
     else:
         # Fallback to dev mode if X-Tenant-ID header is present in dev environment
         if settings.FEONK_ENV == "development" and x_tenant_id:

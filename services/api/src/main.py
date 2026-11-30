@@ -15,11 +15,17 @@ from services.api.src.middleware.logging import LoggingMiddleware
 from services.api.src.api.v1.router import api_router
 from services.api.src.api.v1.health import router as health_router
 from services.api.src.api.v1.console import router as console_router, CONSOLE_HTML
+from services.api.src.api.v1.fraud import router as fraud_router
+from services.api.src.api.v1.db_docs import router as db_docs_router
+from services.api.src.fraud.infrastructure.model_registry import model_registry
 
 logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Fail closed if production is misconfigured with default dev secrets
+    settings.validate_production_secrets()
+
     # Auto-initialize database tables on startup for zero-config testing
     try:
         async with engine.begin() as conn:
@@ -27,6 +33,14 @@ async def lifespan(app: FastAPI):
         logger.info("Database schema initialized successfully.")
     except Exception as e:
         logger.warning(f"Database auto-creation note (connects to external DB in full profile): {e}")
+
+    # Preload ML Fraud Detection Model into memory to guarantee low latency
+    try:
+        model_registry.load_model()
+        logger.info("ML Fraud Detection model preloaded successfully.")
+    except Exception as e:
+        logger.warning(f"Fraud ML model preload note: {e}")
+
     yield
 
 tags_metadata = [
@@ -53,6 +67,10 @@ tags_metadata = [
     {
         "name": "Explainable Risk Engine",
         "description": "0-100 fraud risk scoring pipeline evaluating PEP / sanctions screening, forensic tampering penalties, document mismatches, and compliance routing.",
+    },
+    {
+        "name": "AI Transaction Fraud Detection",
+        "description": "Real-time ML-powered transaction fraud probability scoring (`POST /fraud/score` & `/api/v1/fraud/score`) with versioned model artifacts and risk level classification.",
     },
     {
         "name": "Compliance Reviews & Governance",
@@ -89,8 +107,9 @@ FEONK KYC is a backend-only, multi-tenant Know Your Customer (KYC) and Know Your
 
 ---
 
-### Interactive Developer Testing Console
-Open **[/console](/console)** or root **[/](/)** in your browser to test the complete KYC workflow with zero setup.
+### Interactive Developer Testing Console & Database Schema Docs
+- **Developer Console:** **[/console](/console)** or root **[/](/)** — Test the complete KYC & Fraud workflow visually.
+- **PostgreSQL Schema Reference:** **[/db-docs](/db-docs)** — ReDoc-style interactive 17-table Database Design & DDL reference.
 """
 
 app = FastAPI(
@@ -137,11 +156,12 @@ async def generic_exception_handler(request: Request, exc: Exception):
         content={"detail": "Internal server error. Transaction has been safely aborted."}
     )
 
-# CORS configuration
+# CORS configuration (explicit origins; never wildcard with credentials)
+allowed_origins = [o.strip() for o in settings.CORS_ALLOWED_ORIGINS.split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=allowed_origins,
+    allow_credentials="*" not in allowed_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -151,9 +171,11 @@ app.add_middleware(LoggingMiddleware)
 app.add_middleware(IdempotencyMiddleware)
 app.add_middleware(TenantIsolationMiddleware)
 
-# Root health check and developer console
+# Root health check, developer console, DB schema docs, and direct /fraud/score endpoint
 app.include_router(health_router)
 app.include_router(console_router)
+app.include_router(db_docs_router)
+app.include_router(fraud_router)
 
 # Versioned API routes
 app.include_router(api_router, prefix=settings.API_V1_STR)

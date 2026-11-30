@@ -123,7 +123,18 @@ class PanVerificationProvider(VerificationProvider):
             )
 
         # 1. LIVE Government API Integration (Surepass / Cashfree / GSP)
-        if self.mode == "live" and settings.PAN_PROVIDER_API_KEY:
+        if self.mode == "live":
+            if not settings.PAN_PROVIDER_API_KEY:
+                return ProviderVerificationResponse(
+                    provider_id=self.provider_id,
+                    execution_mode="live",
+                    status="FAILED",
+                    provider_transaction_ref=f"tx_err_creds_{int(time.time())}",
+                    is_valid=False,
+                    confidence_score=0.0,
+                    raw_response={"detail": "Live PAN provider credentials (PAN_PROVIDER_API_KEY) not configured."},
+                    error_message="Live PAN provider credentials missing",
+                )
             gateway = getattr(settings, "PAN_PROVIDER_GATEWAY", "surepass").lower()
             try:
                 async with httpx.AsyncClient(timeout=10.0) as client:
@@ -291,7 +302,18 @@ class CashfreePanProvider(VerificationProvider):
             )
 
         # 1. LIVE Cashfree REST Integration
-        if self.mode == "live" and self.app_id and self.secret_key:
+        if self.mode == "live":
+            if not self.app_id or not self.secret_key:
+                return ProviderVerificationResponse(
+                    provider_id="CASHFREE_PAN_LIVE",
+                    execution_mode="live",
+                    status="FAILED",
+                    provider_transaction_ref=f"cf_err_creds_{int(time.time())}",
+                    is_valid=False,
+                    confidence_score=0.0,
+                    raw_response={"detail": "Live Cashfree credentials (CASHFREE_APP_ID / CASHFREE_SECRET_KEY) not configured."},
+                    error_message="Live Cashfree credentials missing",
+                )
             base_url = "https://api.cashfree.com/verification/pan" if self.env == "production" else "https://sandbox.cashfree.com/verification/pan"
             headers = {
                 "x-client-id": self.app_id,
@@ -413,11 +435,20 @@ class IncomeTaxDeptSoapPanProvider(VerificationProvider):
             )
 
         # 1. LIVE Government SOAP Gateway (Requires External Agency Registration & DSC)
-        if self.mode in ["uat", "production"] and self.client_id and self.dsc_cert_path:
-            target_url = self.PROD_URL if self.mode == "production" else self.UAT_URL
-            # In live UAT/Production, sign and encrypt SOAP request envelope
-            # (Timestamp validity 180s, wsse:UsernameToken, DSC X.509 signature)
-            pass
+        if self.mode in ["uat", "production"]:
+            return ProviderVerificationResponse(
+                provider_id=self.provider_id,
+                execution_mode=self.mode,
+                status="FAILED",
+                provider_transaction_ref=f"itd_err_cfg_{int(time.time())}",
+                is_valid=False,
+                confidence_score=0.0,
+                raw_response={
+                    "service_id": self.SERVICE_ID,
+                    "detail": "Income Tax CPC 2.0 SOAP live/UAT requires External Agency DSC & WS-Security signing; not configured."
+                },
+                error_message="ITD SOAP live/UAT credentials or DSC not configured",
+            )
 
         # 2. SANDBOX / UAT Specification Simulation
         self.circuit_breaker.record_success()

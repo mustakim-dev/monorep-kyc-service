@@ -249,3 +249,38 @@ export interface OcrScanResponse {
     tamper_flags: string[];
   };
 }
+
+export type FraudRiskLevel = 'LOW' | 'MEDIUM' | 'HIGH';
+
+export interface FraudScoreRequest {
+  transaction_id: string;
+  amount: number;
+  transaction_hour: number;
+  transaction_frequency: number;
+  is_new_device: boolean;
+  is_new_location: boolean;
+  avg_transaction_amount?: number | null;
+  account_age_days?: number | null;
+  failed_attempts?: number | null;
+  transaction_type?: string | null;
+}
+
+export interface FraudScoreResponse {
+  transaction_id: string;
+  fraud_score: number;
+  risk_level: FraudRiskLevel;
+  model_version: string;
+  assessment_id?: string | null;
+  risk_factors: string[];
+}
+
+export interface FraudAssessmentHistoryItem {
+  id: string;
+  transaction_id: string;
+  fraud_score: number;
+  risk_level: string;
+  model_version: string;
+  status: string;
+  risk_factors?: string[] | null;
+  latency_ms?: number | null;
+}

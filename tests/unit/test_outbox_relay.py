@@ -61,3 +61,11 @@ async def test_outbox_relay_retry_and_failure_resilience():
     assert mock_msg.retry_count == 2
     assert mock_msg.status == OutboxStatus.FAILED
     assert "Network failure" in mock_msg.error_message
+    assert len(relay._dlq_events) == 1
+    assert relay._dlq_events[0]["dlq_topic"] == "failing.topic.dlq"
+
+    # Verify DLQ replay resets status to PENDING_DISPATCH
+    replayed = await relay.replay_dead_letters(mock_session, topic="failing.topic")
+    assert replayed == 1
+    assert mock_msg.status == OutboxStatus.PENDING_DISPATCH
+    assert mock_msg.retry_count == 0

@@ -15,7 +15,9 @@ else:
         settings.POSTGRES_URL,
         echo=False,
         future=True,
-        pool_pre_ping=True
+        pool_pre_ping=True,
+        pool_size=20,
+        max_overflow=10
     )
 
 AsyncSessionLocal = async_sessionmaker(

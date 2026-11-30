@@ -1,11 +1,14 @@
 import time
+import json
 from typing import Dict, Optional, Any, List
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
+import redis.asyncio as aioredis
 
+from services.api.src.config import settings
 from services.api.src.core.database import get_db_session
 from services.api.src.models.entities import Application, ApplicationStatus
 from services.api.src.core.auth import get_current_user, UserClaims, require_permission
@@ -28,11 +31,87 @@ class QueueHealthResponse(BaseModel):
     active_locks_count: int
     expired_locks_released: int
 
-# Thread-safe lock manager with SLA lease sweeping
+# Thread-safe / Redis-backed lock manager with SLA lease sweeping
 class ReviewerLockManager:
     def __init__(self, lock_ttl_seconds: int = 900): # 15 minutes lease
         self.ttl = lock_ttl_seconds
         self._locks: Dict[str, Dict[str, Any]] = {}
+        self._redis_client: Optional[aioredis.Redis] = None
+        self._redis_checked = False
+
+    async def _get_redis(self) -> Optional[aioredis.Redis]:
+        if self._redis_client is not None:
+            return self._redis_client
+        if self._redis_checked and settings.FEONK_ENV != "production":
+            return None
+        self._redis_checked = True
+        try:
+            client = aioredis.from_url(
+                settings.REDIS_URL,
+                encoding="utf-8",
+                decode_responses=True,
+                socket_connect_timeout=0.3,
+                socket_timeout=0.3,
+            )
+            await client.ping()
+            self._redis_client = client
+            return client
+        except Exception:
+            return None
+
+    async def async_acquire_lock(self, application_id: str, reviewer_id: str) -> bool:
+        redis_conn = await self._get_redis()
+        if redis_conn is not None:
+            key = f"feonk:lock:app:{application_id}"
+            payload = json.dumps({"reviewer_id": reviewer_id, "timestamp": time.time()})
+            try:
+                # Atomic acquire if not exists
+                if await redis_conn.set(key, payload, ex=self.ttl, nx=True):
+                    return True
+                raw = await redis_conn.get(key)
+                if raw and json.loads(raw).get("reviewer_id") == reviewer_id:
+                    await redis_conn.set(key, payload, ex=self.ttl)
+                    return True
+                return False
+            except Exception:
+                pass
+        return self.acquire_lock(application_id, reviewer_id)
+
+    async def async_release_lock(self, application_id: str, reviewer_id: str) -> bool:
+        redis_conn = await self._get_redis()
+        if redis_conn is not None:
+            key = f"feonk:lock:app:{application_id}"
+            try:
+                raw = await redis_conn.get(key)
+                if raw and json.loads(raw).get("reviewer_id") == reviewer_id:
+                    await redis_conn.delete(key)
+                    return True
+                return False
+            except Exception:
+                pass
+        return self.release_lock(application_id, reviewer_id)
+
+    async def async_get_lock(self, application_id: str) -> Optional[Dict[str, Any]]:
+        redis_conn = await self._get_redis()
+        if redis_conn is not None:
+            try:
+                raw = await redis_conn.get(f"feonk:lock:app:{application_id}")
+                if raw:
+                    return json.loads(raw)
+                return None
+            except Exception:
+                pass
+        return self.get_lock(application_id)
+
+    async def async_count_active(self) -> int:
+        redis_conn = await self._get_redis()
+        if redis_conn is not None:
+            try:
+                keys = await redis_conn.keys("feonk:lock:app:*")
+                return len(keys)
+            except Exception:
+                pass
+        return self.count_active()
 
     def acquire_lock(self, application_id: str, reviewer_id: str) -> bool:
         now = time.time()
@@ -89,7 +168,7 @@ async def get_queue_health_and_slas(
     - Breaks down pending volumes by queue status.
     """
     expired_released = lock_manager.sweep_expired_locks()
-    active_locks = lock_manager.count_active()
+    active_locks = await lock_manager.async_count_active()
 
     # Query pending applications
     pending_statuses = [
@@ -147,9 +226,9 @@ async def acquire_application_lock(
     """
     Acquire reviewer exclusive lock on application to prevent reviewer collisions.
     """
-    acquired = lock_manager.acquire_lock(application_id, claims.user_id)
+    acquired = await lock_manager.async_acquire_lock(application_id, claims.user_id)
     if not acquired:
-        existing = lock_manager.get_lock(application_id)
+        existing = await lock_manager.async_get_lock(application_id) or {}
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Application is currently locked by reviewer '{existing.get('reviewer_id')}'."
@@ -170,7 +249,7 @@ async def release_application_lock(
     """
     Release reviewer exclusive lock on application.
     """
-    lock_manager.release_lock(application_id, claims.user_id)
+    await lock_manager.async_release_lock(application_id, claims.user_id)
     return LockStatusResponse(
         application_id=application_id,
         is_locked=False

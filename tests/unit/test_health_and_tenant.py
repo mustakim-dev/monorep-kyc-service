@@ -12,6 +12,17 @@ async def test_health_check_endpoint():
         assert data["service"] == "feonk-api"
         assert data["profile"] in ["lite", "full"]
 
+
+@pytest.mark.asyncio
+async def test_readiness_check_endpoint():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.get("/ready")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "ready"
+        assert data["dependencies"]["database"] == "ready"
+        assert data["dependencies"]["fraud_ml_model"] == "ready"
+
 @pytest.mark.asyncio
 async def test_console_endpoint():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
@@ -41,6 +52,14 @@ async def test_swagger_and_redoc_endpoints():
         redoc_res = await ac.get("/redoc")
         assert redoc_res.status_code == 200
         assert "redoc" in redoc_res.text.lower()
+
+        # 2B. Test ReDoc-style DB Schema Docs (/db-docs)
+        db_docs_res = await ac.get("/db-docs")
+        assert db_docs_res.status_code == 200
+        assert "FEONK PostgreSQL Database Design" in db_docs_res.text
+        assert "fraud_assessments" in db_docs_res.text
+        assert "beneficial_owners" in db_docs_res.text
+        assert "audit_logs" in db_docs_res.text
 
         # 3. Test OpenAPI Schema (/openapi.json)
         openapi_res = await ac.get("/openapi.json")

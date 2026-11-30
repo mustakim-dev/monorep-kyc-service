@@ -112,6 +112,15 @@ CONSOLE_HTML = """<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- 4-Task Scrum Navigation Tabs -->
+  <div style="display:flex; gap:10px; margin-bottom:20px; flex-wrap:wrap;">
+    <button id="btn-tab-kyc" onclick="switchScrumTab('kyc')" style="background:#2563eb;">1. AI-Assisted KYC</button>
+    <button id="btn-tab-fraud" class="secondary" onclick="switchScrumTab('fraud')">2. ML Fraud Scoring (/fraud/score)</button>
+    <button id="btn-tab-rules" class="secondary" onclick="switchScrumTab('rules')">3. Configurable Rule Engine</button>
+    <button id="btn-tab-alerts" class="secondary" onclick="switchScrumTab('alerts')">4. Compliance Alerts & Notifications</button>
+  </div>
+
+  <div id="tab-kyc" class="scrum-tab">
   <div class="grid">
     <!-- PANEL 1: Creation & Submission -->
     <div class="card">
@@ -318,6 +327,87 @@ CONSOLE_HTML = """<!DOCTYPE html>
         <label>Decrypted Identity & Audit Evidence:</label>
         <pre id="piiJson">Click 'Audit Decrypted PII' to view with cryptographic audit log entry...</pre>
       </div>
+    </div>
+  </div>
+  </div> <!-- end tab-kyc -->
+
+  <!-- TAB 2: ML Fraud Scoring (/fraud/score) -->
+  <div id="tab-fraud" class="scrum-tab" style="display:none;">
+    <div class="grid">
+      <div class="card">
+        <div class="card-title"><span>2. Real-Time ML Transaction Fraud Scoring</span></div>
+        <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div><label>Transaction ID</label><input type="text" id="fTxnId" value="txn_demo_9001"></div>
+          <div><label>Amount (INR)</label><input type="number" id="fAmount" value="95000"></div>
+          <div><label>Hour (0-23)</label><input type="number" id="fHour" value="2"></div>
+          <div><label>Frequency (Window)</label><input type="number" id="fFreq" value="8"></div>
+          <div><label>Avg Baseline Amount</label><input type="number" id="fAvgAmt" value="12000"></div>
+          <div><label>Account Age (Days)</label><input type="number" id="fAgeDays" value="5"></div>
+          <div><label>Failed Attempts</label><input type="number" id="fFailed" value="3"></div>
+          <div><label>Geo Country (ISO-2)</label><input type="text" id="fGeoCountry" value="IN"></div>
+          <div><label>Device Fingerprint</label><input type="text" id="fDeviceFp" value="fp_android_99a1"></div>
+          <div><label>New Device / New Location</label>
+            <div style="display:flex; gap:12px; margin-top:6px;">
+              <label style="font-weight:400;"><input type="checkbox" id="fNewDevice" checked style="width:auto;"> New Device</label>
+              <label style="font-weight:400;"><input type="checkbox" id="fNewLoc" checked style="width:auto;"> New Location</label>
+            </div>
+          </div>
+        </div>
+        <div class="btn-group">
+          <button onclick="scoreFraudTxn()">Score Transaction (POST /fraud/score)</button>
+          <button class="secondary" onclick="loadModelInfo()">Model Info</button>
+          <button class="secondary" onclick="loadDriftMetrics()">Drift Metrics</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>ML Score, Triggered Rules & Drift Output</span></div>
+        <pre id="fraudResultJson">Submit a transaction to see fraud probability, risk level, triggered rules, and auto-flag alert ID...</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: Configurable Rule Engine -->
+  <div id="tab-rules" class="scrum-tab" style="display:none;">
+    <div class="grid">
+      <div class="card">
+        <div class="card-title"><span>3. Create Velocity / Geo / Device Rule</span></div>
+        <div class="form-group"><label>Rule Code</label><input type="text" id="rCode" value="VEL_CUSTOM_01"></div>
+        <div class="form-group"><label>Rule Name</label><input type="text" id="rName" value="Custom Burst Velocity Check"></div>
+        <div class="form-group" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div>
+            <label>Rule Type</label>
+            <select id="rType">
+              <option value="VELOCITY">VELOCITY</option>
+              <option value="GEO_ANOMALY">GEO_ANOMALY</option>
+              <option value="DEVICE_FINGERPRINT">DEVICE_FINGERPRINT</option>
+            </select>
+          </div>
+          <div><label>Risk Points (1-100)</label><input type="number" id="rPoints" value="35"></div>
+        </div>
+        <div class="form-group">
+          <label>Threshold Config (JSON)</label>
+          <textarea id="rConfig" rows="3">{"max_frequency": 5, "max_amount_to_avg_ratio": 4.0}</textarea>
+        </div>
+        <div class="btn-group">
+          <button onclick="createFraudRule()">Create Rule</button>
+          <button class="secondary" onclick="loadFraudRules()">Refresh Rules</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>Active Tenant Rules (Click to Toggle ON/OFF)</span></div>
+        <div id="rulesListContainer" style="font-size:13px;">Click "Refresh Rules" to load rules...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 4: Auto-Flagged Compliance Alerts -->
+  <div id="tab-alerts" class="scrum-tab" style="display:none;">
+    <div class="card">
+      <div class="card-title">
+        <span>4. High-Risk Transaction Compliance Alerts & Notifications</span>
+        <button class="secondary" onclick="loadComplianceAlerts()" style="padding:6px 12px; font-size:12px;">Refresh Alerts</button>
+      </div>
+      <div id="alertsListContainer" style="font-size:13px;">Click "Refresh Alerts" to view auto-flagged high-risk transactions...</div>
     </div>
   </div>
 </div>
@@ -939,6 +1029,107 @@ async function decryptPii() {
   } catch (err) {
     document.getElementById('piiJson').innerText = 'Error: ' + err.message;
   }
+}
+
+function switchScrumTab(tabName) {
+  document.querySelectorAll('.scrum-tab').forEach(el => el.style.display = 'none');
+  document.getElementById('tab-' + tabName).style.display = 'block';
+  ['kyc', 'fraud', 'rules', 'alerts'].forEach(t => {
+    const btn = document.getElementById('btn-tab-' + t);
+    btn.className = (t === tabName) ? '' : 'secondary';
+    btn.style.background = (t === tabName) ? '#2563eb' : '';
+  });
+  if (tabName === 'rules') loadFraudRules();
+  if (tabName === 'alerts') loadComplianceAlerts();
+}
+
+async function scoreFraudTxn() {
+  const payload = {
+    transaction_id: document.getElementById('fTxnId').value + '_' + Math.floor(Math.random()*1000),
+    amount: parseFloat(document.getElementById('fAmount').value),
+    transaction_hour: parseInt(document.getElementById('fHour').value, 10),
+    transaction_frequency: parseInt(document.getElementById('fFreq').value, 10),
+    avg_transaction_amount: parseFloat(document.getElementById('fAvgAmt').value),
+    account_age_days: parseInt(document.getElementById('fAgeDays').value, 10),
+    failed_attempts: parseInt(document.getElementById('fFailed').value, 10),
+    geo_country: document.getElementById('fGeoCountry').value,
+    device_fingerprint: document.getElementById('fDeviceFp').value,
+    is_new_device: document.getElementById('fNewDevice').checked,
+    is_new_location: document.getElementById('fNewLoc').checked
+  };
+  const res = await fetch('/fraud/score', { method: 'POST', headers: getHeaders(), body: JSON.stringify(payload) });
+  const data = await res.json();
+  document.getElementById('fraudResultJson').innerText = JSON.stringify(data, null, 2);
+}
+
+async function loadModelInfo() {
+  const res = await fetch('/api/v1/fraud/model/info', { headers: getHeaders() });
+  document.getElementById('fraudResultJson').innerText = JSON.stringify(await res.json(), null, 2);
+}
+
+async function loadDriftMetrics() {
+  const res = await fetch('/api/v1/fraud/metrics/drift', { headers: getHeaders() });
+  document.getElementById('fraudResultJson').innerText = JSON.stringify(await res.json(), null, 2);
+}
+
+async function loadFraudRules() {
+  const res = await fetch('/api/v1/fraud/rules', { headers: getHeaders() });
+  const rules = await res.json();
+  document.getElementById('rulesListContainer').innerHTML = rules.map(r =>
+    `<div style="padding:10px; border:1px solid #e2e8f0; border-radius:6px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
+      <div><strong>${r.rule_code}</strong> (${r.rule_type}, +${r.risk_points} pts)<br><span style="color:#64748b;">${r.name} | ${JSON.stringify(r.threshold_config)}</span></div>
+      <button onclick="toggleFraudRule('${r.id}', ${!r.is_active})" style="padding:6px 12px; font-size:12px; background:${r.is_active ? '#16a34a' : '#64748b'};">${r.is_active ? 'ON' : 'OFF'}</button>
+    </div>`
+  ).join('');
+}
+
+async function createFraudRule() {
+  const payload = {
+    rule_code: document.getElementById('rCode').value,
+    name: document.getElementById('rName').value,
+    rule_type: document.getElementById('rType').value,
+    risk_points: parseInt(document.getElementById('rPoints').value, 10),
+    threshold_config: JSON.parse(document.getElementById('rConfig').value)
+  };
+  await fetch('/api/v1/fraud/rules', { method: 'POST', headers: getHeaders(), body: JSON.stringify(payload) });
+  await loadFraudRules();
+}
+
+async function toggleFraudRule(id, newActive) {
+  await fetch(`/api/v1/fraud/rules/${id}`, { method: 'PATCH', headers: getHeaders(), body: JSON.stringify({ is_active: newActive }) });
+  await loadFraudRules();
+}
+
+async function loadComplianceAlerts() {
+  const res = await fetch('/api/v1/fraud/alerts', { headers: getHeaders() });
+  const alerts = await res.json();
+  if (!alerts.length) {
+    document.getElementById('alertsListContainer').innerHTML = '<div style="color:#64748b;">No high-risk alerts yet. Score a high-risk transaction in Tab 2 to auto-flag!</div>';
+    return;
+  }
+  document.getElementById('alertsListContainer').innerHTML = alerts.map(a =>
+    `<div style="padding:12px; border:1px solid #fca5a5; background:#fef2f2; border-radius:6px; margin-bottom:10px;">
+      <div style="display:flex; justify-content:space-between;">
+        <strong>[${a.severity}] Txn: ${a.transaction_id} (Score: ${a.fraud_score})</strong>
+        <span class="status-badge">${a.status} | Notify: ${a.notification_status}</span>
+      </div>
+      <div style="font-size:12px; color:#7f1d1d; margin:6px 0;">Rules: ${(a.triggered_rules || []).join('; ') || 'ML High-Risk Threshold'}</div>
+      <div style="display:flex; gap:8px;">
+        <button class="secondary" onclick="ackAlert('${a.id}')" style="padding:5px 10px; font-size:12px;">Acknowledge</button>
+        <button class="success" onclick="resolveAlert('${a.id}')" style="padding:5px 10px; font-size:12px;">Resolve</button>
+      </div>
+    </div>`
+  ).join('');
+}
+
+async function ackAlert(id) {
+  await fetch(`/api/v1/fraud/alerts/${id}/acknowledge`, { method: 'POST', headers: getHeaders() });
+  await loadComplianceAlerts();
+}
+
+async function resolveAlert(id) {
+  await fetch(`/api/v1/fraud/alerts/${id}/resolve`, { method: 'POST', headers: getHeaders(), body: JSON.stringify({ resolution_notes: 'Reviewed and cleared/actioned by compliance team.' }) });
+  await loadComplianceAlerts();
 }
 </script>
 

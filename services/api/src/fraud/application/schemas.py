@@ -25,6 +25,12 @@ class FraudScoreRequest(BaseModel):
     transaction_type: Optional[str] = Field(
         default="TRANSFER", description="Payment channel or type (TRANSFER, UPI, CARD, CASH_OUT)"
     )
+    device_fingerprint: Optional[str] = Field(
+        default=None, max_length=128, description="Device fingerprint hash for rule engine checks"
+    )
+    geo_country: Optional[str] = Field(
+        default="IN", max_length=8, description="ISO-2 country code of transaction origin"
+    )
 
     @field_validator("transaction_id")
     @classmethod
@@ -49,6 +55,10 @@ class FraudScoreResponse(BaseModel):
     model_version: str
     assessment_id: Optional[str] = None
     risk_factors: List[str] = Field(default_factory=list)
+    triggered_rules: List[str] = Field(default_factory=list)
+    rule_risk_points: int = 0
+    compliance_alert_id: Optional[str] = None
+    compliance_notified: bool = False
 
 
 class FraudAssessmentHistoryItem(BaseModel):

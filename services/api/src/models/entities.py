@@ -452,3 +452,48 @@ class DataRetentionPolicy(Base):
     retention_days = Column(Integer, nullable=False, default=1825) # 5 years (PMLA Sec 12)
     legal_hold_enabled = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class FraudRule(Base):
+    __tablename__ = "fraud_rules"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    rule_code = Column(String(64), nullable=False)
+    name = Column(String(150), nullable=False)
+    rule_type = Column(String(32), nullable=False) # VELOCITY | GEO_ANOMALY | DEVICE_FINGERPRINT
+    threshold_config = Column(JSON, nullable=False)
+    risk_points = Column(Integer, nullable=False, default=25)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "rule_code", name="uq_tenant_fraud_rule_code"),
+        Index("ix_fraud_rules_tenant_type", "tenant_id", "rule_type"),
+    )
+
+
+class ComplianceAlert(Base):
+    __tablename__ = "compliance_alerts"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    assessment_id = Column(String(36), ForeignKey("fraud_assessments.id", ondelete="CASCADE"), nullable=False, index=True)
+    transaction_id = Column(String(128), nullable=False, index=True)
+    severity = Column(String(16), nullable=False, default="HIGH") # HIGH | CRITICAL
+    fraud_score = Column(Float, nullable=False)
+    triggered_rules = Column(JSON, nullable=True)
+    notification_status = Column(String(32), nullable=False, default="QUEUED") # QUEUED | SENT | FAILED
+    notification_channels = Column(JSON, nullable=True)
+    status = Column(String(32), nullable=False, default="OPEN") # OPEN | ACKNOWLEDGED | ESCALATED | RESOLVED
+    acknowledged_by = Column(String(64), nullable=True)
+    acknowledged_at = Column(DateTime(timezone=True), nullable=True)
+    resolution_notes = Column(Text, nullable=True)
+    resolved_by = Column(String(64), nullable=True)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    __table_args__ = (
+        Index("ix_compliance_alerts_tenant_status", "tenant_id", "status"),
+    )

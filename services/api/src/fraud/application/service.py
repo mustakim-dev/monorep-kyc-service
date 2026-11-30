@@ -121,8 +121,47 @@ class FraudPredictionService:
         latency_ms = round((time.perf_counter() - start_t) * 1000.0, 3)
         assessment_id = str(uuid.uuid4())
 
-        # 4. Persist audit record if repository is attached
+        # 4. Evaluate configurable Velocity / Geo-Anomaly / Device Fingerprint rules
+        triggered_rules: List[str] = []
+        rule_points = 0
+        compliance_alert_id: Optional[str] = None
+        compliance_notified = False
+
+        from services.api.src.fraud.application.rule_engine import ConfigurableRuleEngine, DEFAULT_RULES
+        rules_to_eval = DEFAULT_RULES
         if self.repository is not None:
+            from sqlalchemy import select
+            from services.api.src.models.entities import FraudRule, ComplianceAlert
+            from services.api.src.core.outbox import outbox
+
+            r_res = await self.repository.session.execute(
+                select(FraudRule).where(FraudRule.tenant_id == tenant_id)
+            )
+            db_rules = list(r_res.scalars().all())
+            if db_rules:
+                rules_to_eval = [
+                    {
+                        "rule_code": r.rule_code,
+                        "name": r.name,
+                        "rule_type": r.rule_type,
+                        "threshold_config": r.threshold_config,
+                        "risk_points": r.risk_points,
+                        "is_active": r.is_active,
+                    }
+                    for r in db_rules
+                ]
+
+        triggered_rules, rule_points = ConfigurableRuleEngine.evaluate(
+            request=request,
+            feature_dict=feature_dict,
+            rules=rules_to_eval,
+        )
+        if rule_points >= 60 and risk_level != RiskLevel.HIGH:
+            risk_level = RiskLevel.HIGH
+
+        # 5. Persist audit record if repository is attached
+        if self.repository is not None:
+            combined_factors = risk_factors + [r for r in triggered_rules if r not in risk_factors]
             result_entity = FraudAssessmentResult(
                 assessment_id=assessment_id,
                 transaction_id=request.transaction_id,
@@ -131,12 +170,44 @@ class FraudPredictionService:
                 risk_level=risk_level,
                 model_version=ver,
                 status=AssessmentStatus.COMPLETED,
-                risk_factors=risk_factors,
+                risk_factors=combined_factors,
                 features_used=feature_dict,
                 latency_ms=latency_ms,
             )
             try:
                 await self.repository.save(result_entity)
+
+                # 6. Auto-flag and notify compliance team on HIGH risk transactions
+                if risk_level == RiskLevel.HIGH or rule_points >= 50:
+                    severity = "CRITICAL" if (fraud_prob_rounded >= 0.85 or rule_points >= 70) else "HIGH"
+                    alert = ComplianceAlert(
+                        tenant_id=tenant_id,
+                        assessment_id=assessment_id,
+                        transaction_id=request.transaction_id,
+                        severity=severity,
+                        fraud_score=fraud_prob_rounded,
+                        triggered_rules=triggered_rules,
+                        notification_status="SENT",
+                        notification_channels=["OUTBOX_KAFKA", "COMPLIANCE_ALERT_QUEUE"],
+                        status="OPEN",
+                    )
+                    self.repository.session.add(alert)
+                    await outbox.enqueue(
+                        session=self.repository.session,
+                        tenant_id=tenant_id,
+                        topic="fraud.high_risk.flagged",
+                        payload={
+                            "alert_id": alert.id,
+                            "assessment_id": assessment_id,
+                            "transaction_id": request.transaction_id,
+                            "severity": severity,
+                            "fraud_score": fraud_prob_rounded,
+                            "triggered_rules": triggered_rules,
+                        },
+                    )
+                    await self.repository.session.commit()
+                    compliance_alert_id = alert.id
+                    compliance_notified = True
             except Exception as e:
                 logger.error(
                     f"Database persistence failure for fraud assessment {assessment_id}: {e}",
@@ -146,7 +217,8 @@ class FraudPredictionService:
 
         logger.info(
             f"Fraud assessment completed: txn={request.transaction_id} score={fraud_prob_rounded} "
-            f"risk={risk_level.value} model={ver} latency_ms={latency_ms}",
+            f"risk={risk_level.value} rules={len(triggered_rules)} alert={compliance_alert_id} "
+            f"model={ver} latency_ms={latency_ms}",
             extra={"tenant_id": tenant_id},
         )
 
@@ -157,4 +229,8 @@ class FraudPredictionService:
             model_version=ver,
             assessment_id=assessment_id,
             risk_factors=risk_factors,
+            triggered_rules=triggered_rules,
+            rule_risk_points=rule_points,
+            compliance_alert_id=compliance_alert_id,
+            compliance_notified=compliance_notified,
         )

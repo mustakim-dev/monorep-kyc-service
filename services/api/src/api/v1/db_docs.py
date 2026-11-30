@@ -26,6 +26,8 @@ DOMAIN_MAP = {
     "screening_matches": ("AML & Periodic Reviews", "PMLA >= 5 Years (Anti-Tipping-Off)"),
     "periodic_kyc_reviews": ("AML & Periodic Reviews", "RBI 2/8/10-Year Intervals"),
     "fraud_assessments": ("AI Transaction Fraud", "Real-Time ML Scoring Audit"),
+    "fraud_rules": ("AI Transaction Fraud", "Configurable Velocity/Geo/Device Rules"),
+    "compliance_alerts": ("AI Transaction Fraud", "Auto-Flagged High-Risk Alert Queue"),
     "audit_logs": ("Immutable Logs & Outbox", "Append-Only HMAC-SHA256 Hash Chain"),
     "outbox_messages": ("Immutable Logs & Outbox", "Transactional Outbox + .dlq"),
     "api_keys": ("Security & Access Control", "Hashed Tenant Service Keys"),

@@ -117,7 +117,7 @@ Once started, access the platform interfaces directly:
 - **Interactive 4-Tab Developer Console:** [http://127.0.0.1:8000/console](http://127.0.0.1:8000/console) (also at root `/`) — 4 Scrum workspaces: `1. AI-Assisted KYC`, `2. ML Fraud Scoring (/fraud/score)`, `3. Configurable Rule Engine`, and `4. Compliance Alerts & Notifications`
 - **Swagger UI:** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) — Interactive API exploration with "Try it out"
 - **ReDoc API Documentation:** [http://127.0.0.1:8000/redoc](http://127.0.0.1:8000/redoc) — Three-panel enterprise API reference
-- **PostgreSQL Schema Docs (ReDoc-style):** [http://127.0.0.1:8000/db-docs](http://127.0.0.1:8000/db-docs) — Interactive 3-panel 17-table Database Design & DDL reference
+- **PostgreSQL Schema Docs (ReDoc-style):** [http://127.0.0.1:8000/db-docs](http://127.0.0.1:8000/db-docs) — Interactive 3-panel 24-table Database Design & DDL reference
 - **OpenAPI 3.1 JSON Specification:** [http://127.0.0.1:8000/openapi.json](http://127.0.0.1:8000/openapi.json) — Import into Postman or SDK generators
 - **System Health Check:** [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health) — Liveness and component status
 - **Prometheus Metrics:** [http://127.0.0.1:8000/metrics](http://127.0.0.1:8000/metrics) — Real-time telemetry, latencies, and queue depth
@@ -689,8 +689,41 @@ We benchmarked three ML models on a chronologically split dataset (70% train / 1
 - **Single Local Process (SQLite):** Measured **`50/50` concurrent `/fraud/score` requests in `388.05 ms`** (**`128.8 req/sec`** including JWT auth, tenant check, ML inference, and async DB persistence).
 - **Production Scaling (Docker `full` + PostgreSQL 16 + Nginx Load Balancer):** Docker Compose `full` profile includes `feonk-nginx` (`least_conn` reverse proxy) and `feonk-clamav` (`clamd` malware daemon), alongside Redis-backed `IdempotencyMiddleware` and PostgreSQL connection pooling (`pool_pre_ping=True`, `pool_size=20`).
 
+## PostgreSQL Database Schema Design (24 Tables)
+
+Full ER diagram, column types, indexes, and retention rules are in [POSTGRES_DB_DESIGN.md](docs/POSTGRES_DB_DESIGN.md), ORM models in [entities.py](services/api/src/models/entities.py), migrations in `alembic/versions/001`–`005`, and live interactive DDL at **`http://127.0.0.1:8000/db-docs`**.
+
+| Domain | Table Name | Key Fields |
+|---|---|---|
+| **Core KYC & Evidence** | `applications` | `id`, `tenant_id`, `customer_type`, `status`, `version`, `submitter_id`, `encrypted_full_name`, `encrypted_dob`, `encrypted_tax_id`, `encrypted_phone_number`, `encrypted_email`, `risk_score`, `risk_tier`, `is_pep_or_sanctioned`, `first_approver_id`, `is_auto_approval_sample` |
+| **Core KYC & Evidence** | `documents` | `id`, `tenant_id`, `application_id`, `document_type`, `file_sha256`, `storage_path`, `file_size_bytes`, `mime_type`, `ocr_status`, `ocr_model_version`, `ocr_extracted_data`, `ocr_confidence_score` |
+| **Core KYC & Evidence** | `verifications` | `id`, `tenant_id`, `application_id`, `provider_id`, `execution_mode`, `provider_transaction_ref`, `status`, `response_payload` |
+| **Core KYC & Evidence** | `reviews` | `id`, `tenant_id`, `application_id`, `reviewer_id`, `decision`, `reason`, `reviewer_ip`, `version_at_decision`, `system_risk_tier`, `reviewer_risk_tier`, `is_override`, `is_active_decision` |
+| **Business KYB & BO** | `legal_entities` | `id`, `tenant_id`, `application_id`, `legal_name`, `trade_name`, `constitution_type`, `encrypted_entity_pan`, `encrypted_cin`, `encrypted_llpin`, `encrypted_gstin`, `encrypted_udyam_number`, `nature_of_business`, `entity_status` |
+| **Business KYB & BO** | `entity_authorised_persons` | `id`, `tenant_id`, `entity_id`, `full_name`, `role`, `encrypted_pan`, `authority_document_ref`, `verification_status` |
+| **Business KYB & BO** | `beneficial_owners` | `id`, `tenant_id`, `entity_id`, `full_name`, `ownership_percentage`, `voting_right_percentage`, `control_type`, `is_direct_owner`, `is_indirect_owner`, `is_senior_managing_official`, `ownership_chain` |
+| **Business KYB & BO** | `entity_ownership_links` | `id`, `tenant_id`, `root_entity_id`, `owner_id`, `owner_name`, `owner_is_natural_person`, `target_id`, `ownership_percentage` |
+| **Individual, DPDP & V-CIP** | `customer_addresses` | `id`, `tenant_id`, `application_id`, `address_type`, `address_line_1`, `city`, `state_code`, `postal_code`, `country_code`, `proof_document_id`, `verification_status` |
+| **Individual, DPDP & V-CIP** | `customer_consents` | `id`, `tenant_id`, `application_id`, `purpose`, `notice_version`, `consent_status`, `captured_at`, `withdrawn_at` |
+| **Individual, DPDP & V-CIP** | `v_cip_sessions` | `id`, `tenant_id`, `application_id`, `officer_id`, `liveness_passed`, `geo_lat`, `geo_lon`, `in_india`, `recording_reference`, `status` |
+| **AML & Periodic Reviews** | `screening_cases` | `id`, `tenant_id`, `application_id`, `screening_status`, `list_version`, `provider_name`, `screened_at` |
+| **AML & Periodic Reviews** | `screening_matches` | `id`, `tenant_id`, `case_id`, `list_source`, `matched_name`, `match_score`, `disposition`, `disposition_reason`, `resolved_by` |
+| **AML & Periodic Reviews** | `periodic_kyc_reviews` | `id`, `tenant_id`, `application_id`, `risk_category`, `interval_years`, `last_kyc_updated_at`, `next_kyc_due_at`, `review_status`, `advance_notice_count`, `reminder_count` |
+| **AI Transaction Fraud** | `fraud_assessments` | `id`, `tenant_id`, `transaction_id`, `fraud_score`, `risk_level`, `model_version`, `status`, `risk_factors`, `features_snapshot`, `latency_ms`, `analyst_label`, `analyst_feedback_notes`, `feedback_by` |
+| **AI Transaction Fraud** | `fraud_rules` | `id`, `tenant_id`, `rule_code`, `name`, `rule_type`, `threshold_config`, `risk_points`, `is_active` |
+| **AI Transaction Fraud** | `compliance_alerts` | `id`, `tenant_id`, `assessment_id`, `transaction_id`, `severity`, `fraud_score`, `triggered_rules`, `notification_status`, `notification_channels`, `status`, `acknowledged_by`, `resolved_by`, `resolution_notes` |
+| **Security & Governance** | `api_keys` | `id`, `tenant_id`, `key_prefix`, `key_hash`, `role`, `is_active`, `expires_at`, `revoked_at` |
+| **Security & Governance** | `tenants` | `id`, `name`, `jurisdiction_code`, `policy_version`, `is_active` |
+| **Webhooks & Retention** | `webhook_endpoints` | `id`, `tenant_id`, `url`, `event_types`, `encrypted_signing_secret`, `is_active` |
+| **Webhooks & Retention** | `webhook_deliveries` | `id`, `tenant_id`, `endpoint_id`, `event_type`, `payload`, `status`, `http_status`, `attempt_count`, `last_error` |
+| **Webhooks & Retention** | `data_retention_policies` | `id`, `tenant_id`, `jurisdiction_code`, `record_category`, `retention_days`, `legal_hold_enabled` |
+| **Immutable Logs & Outbox** | `audit_logs` | `id`, `tenant_id`, `sequence_number`, `event_type`, `event_data`, `actor_id`, `actor_role`, `prev_hash`, `event_hash`, `checkpoint_signature`, `timestamp` |
+| **Immutable Logs & Outbox** | `outbox_messages` | `id`, `tenant_id`, `topic`, `payload`, `status`, `retry_count`, `error_message`, `dispatched_at` |
+
 ## Documentation index
 
+- [PostgreSQL Database Design](docs/POSTGRES_DB_DESIGN.md)
+- [Final Production Readiness Report](docs/FINAL_PRODUCTION_READINESS_REPORT.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Completion status](docs/COMPLETION_STATUS.md)
 - [How it works](docs/how_it_works.md)

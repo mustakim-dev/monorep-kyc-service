@@ -46,11 +46,11 @@ htmlcov/
 coverage.xml
 
 # Docker / MinIO local volumes
-data/
-minio-data/
+/data/
+minio-/data/
 feonk_kyc.db
 storage/
-postgres-data/
+postgres-/data/
 
 # OS specific
 .DS_Store

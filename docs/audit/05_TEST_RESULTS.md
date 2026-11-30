@@ -8,13 +8,20 @@
 ## 1. Executed Command & Observed Result
 
 ```bash
-python3 -m pytest tests -q
+pytest tests -q
 ```
 
 - **Exit Code:** `0`
-- **Observed Summary (after P0 security fixes):** `126 passed, 10 warnings in 8.22s` (120 baseline + 6 new P0 security regression tests in `tests/unit/test_p0_security_fixes.py`)
+- **Observed Summary (after P0–P4, 4 Scrum Tasks & CI `ml/data` fix):** `140 passed, 10 warnings in 9.90s`
 - **Skipped:** `0`
 - **Failed:** `0`
+
+### Newly Added Test Suites Since Baseline (120 -> 140)
+- `tests/unit/test_p0_security_fixes.py` (6 tests): `test_token_` production rejection, `X-API-Key` DB verification/revocation, production secret fail-closed guard, storage path traversal block, idempotency path isolation, cross-tenant application read block.
+- `tests/unit/test_p1_hardening.py` (4 tests): multi-version key rotation decryption, Redis/memory async reviewer locks, fail-closed live providers & DigiLocker production mode.
+- `tests/unit/test_p2_operational_and_ai.py` (4 tests): real `ocr_worker` missing-bytes failure handling, `verification_worker` DB persistence, fraud analyst feedback & drift metrics, AML live fail-closed & STR export RBAC.
+- `tests/unit/test_p3_p4_aws_and_jurisdictions.py` (3 tests): `infra/aws/` Terraform presence, `IN`/`US`/`GB`/`EU`/`SG`/`AE` jurisdiction policy differentiation & API endpoints.
+- `tests/api/test_scrum_4_tasks.py` (3 tests): 4-tab `/console` verification, KYC tracking endpoint, ML model info, configurable Velocity/Geo/Device rules CRUD, high-risk auto-flagging to `compliance_alerts` + `outbox_messages`.
 
 ---
 

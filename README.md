@@ -3,7 +3,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688.svg)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/Docker-Lite%20%7C%20Full-2496ED.svg)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/tests-120%20passing-brightgreen.svg)](#test-and-quality-status)
+[![Tests](https://img.shields.io/badge/tests-140%20passing-brightgreen.svg)](#test-and-quality-status)
 [![Coverage](https://img.shields.io/badge/fraud%20coverage-91%25-brightgreen.svg)](#test-and-quality-status)
 
 FEONK is an enterprise, multi-tenant financial backend platform combining **KYC/KYB Identity Verification** and **AI-Powered Transaction Fraud Detection** (`POST /fraud/score`), built with FastAPI, SQLAlchemy, PostgreSQL/SQLite, Redis, S3-compatible storage, Scikit-Learn ML pipelines, and optional Kafka workers.
@@ -114,7 +114,7 @@ The default local database is configured by [config.py](services/api/src/config.
 
 Once started, access the platform interfaces directly:
 
-- **Interactive Developer Console:** [http://127.0.0.1:8000/console](http://127.0.0.1:8000/console) (also at root `/`) — Visual KYC testing console
+- **Interactive 4-Tab Developer Console:** [http://127.0.0.1:8000/console](http://127.0.0.1:8000/console) (also at root `/`) — 4 Scrum workspaces: `1. AI-Assisted KYC`, `2. ML Fraud Scoring (/fraud/score)`, `3. Configurable Rule Engine`, and `4. Compliance Alerts & Notifications`
 - **Swagger UI:** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) — Interactive API exploration with "Try it out"
 - **ReDoc API Documentation:** [http://127.0.0.1:8000/redoc](http://127.0.0.1:8000/redoc) — Three-panel enterprise API reference
 - **PostgreSQL Schema Docs (ReDoc-style):** [http://127.0.0.1:8000/db-docs](http://127.0.0.1:8000/db-docs) — Interactive 3-panel 17-table Database Design & DDL reference
@@ -645,7 +645,16 @@ python3 -m pytest tests/concurrency -v
 python3 -m pytest tests/unit/test_audit_chain.py tests/unit/test_audit_tamper_detection.py -v
 ```
 
-Verified baseline: **120 tests passing** (**78 core KYC + 21 AI Fraud Detection + 21 RBI KYB/Individual/AML tests**) with **91% code coverage** on the fraud module.
+Verified baseline: **140 tests passing** (covering Core KYC, RBI Business KYB & Individual KYC/V-CIP, AML Screening & STR Export, AI Fraud ML & Configurable Rule Engine, Compliance Auto-Flagging, P0/P1 Security Hardening, P2 Workers/Drift, and P3/P4 AWS & Global Policies).
+
+### Completion & Remaining Work Summary
+
+| Area | Completed | Remaining Before Live Production |
+|---|---|---|
+| **Core KYC, KYB, AML & Governance** | 24-table schema (`001`–`005`), `/db-docs`, 4-tab `/console`, P0/P1 security hardening, Redis locks/idempotency, key rotation | Live PostgreSQL 16 `alembic upgrade head` & Docker Compose full-profile E2E verification |
+| **Scrum Fraud & Rule Engine** | `RandomForest` v1 (`/fraud/score`), configurable Velocity/Geo/Device rules (`/api/v1/fraud/rules`), auto-flag `ComplianceAlert` + outbox notification, analyst feedback & drift metrics | Retrain ML model on real anonymized partner transaction data (currently trained on synthetic PaySim dataset) |
+| **Providers & Regulatory** | Pluggable sandbox/fail-closed adapters, DigiLocker/UIDAI/ITD/CKYCR/AML flows, India & Global policy profiles | Commercial/government onboarding & live credentials (Cashfree/Surepass/ITD DSC, DigiLocker API Setu, UIDAI AUA/OVSE, CERSAI FI Code, commercial AML feed, live WebRTC V-CIP) |
+| **Cloud & AWS** | S3/MinIO client (`STORAGE_BACKEND=s3`) & Terraform IaC (`infra/aws/`) | Provision AWS VPC/ECS/RDS/ElastiCache/KMS/WAF, run load tests & external VAPT |
 
 Validation areas include:
 

@@ -31,7 +31,7 @@ jobs:
 
     - name: Run Full Test Suite (Unit, API, Concurrency, Integration, ML)
       run: |
-        pytest tests -v
+        python -m pytest tests -v
 
     - name: Verify OpenAPI 3.1 Contract Synchronization
       run: |

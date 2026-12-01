@@ -11,13 +11,14 @@ if "sqlite" in settings.POSTGRES_URL:
         connect_args={"check_same_thread": False}
     )
 else:
+    is_lite = getattr(settings, "FEONK_PROFILE", "lite") == "lite"
     engine = create_async_engine(
         settings.POSTGRES_URL,
         echo=False,
         future=True,
         pool_pre_ping=True,
-        pool_size=20,
-        max_overflow=10
+        pool_size=5 if is_lite else 20,
+        max_overflow=5 if is_lite else 10,
     )
 
 AsyncSessionLocal = async_sessionmaker(

@@ -1,6 +1,8 @@
 import {
   Application,
   CreateApplicationPayload,
+  UpdateApplicationPayload,
+  ApplicationOutcomeResponse,
   DecisionSubmissionPayload,
   DecisionResponse,
   PresignedUploadPayload,
@@ -82,6 +84,17 @@ export class FeonkKycClient {
 
   async getApplication(applicationId: string): Promise<Application> {
     return this.request<Application>(`/api/v1/applications/${applicationId}`);
+  }
+
+  async correctApplication(applicationId: string, payload: UpdateApplicationPayload): Promise<Application> {
+    return this.request<Application>(`/api/v1/applications/${applicationId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    });
+  }
+
+  async getApplicationOutcome(applicationId: string): Promise<ApplicationOutcomeResponse> {
+    return this.request<ApplicationOutcomeResponse>(`/api/v1/applications/${applicationId}/outcome`);
   }
 
   async submitApplication(applicationId: string, version: number, enableQaSampling: boolean = false): Promise<Application> {

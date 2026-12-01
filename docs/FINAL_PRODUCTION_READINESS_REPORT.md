@@ -52,3 +52,11 @@
 | **Provider Integration Readiness** | **30 / 100** | Circuit breakers & sandbox modes exist, but DigiLocker/CKYCR/UIDAI/ITD-SOAP/AML are mocked or uncredentialed |
 | **AI Governance Readiness** | **55 / 100** | Deterministic rules cleanly separated + SHA-256 model integrity verified, but trained only on synthetic data with no drift or analyst feedback loop |
 | **AWS Deployment Readiness** | **42 / 100** | Dockerfiles & monitoring configs exist, but Compose has port/worker/auth defects and no Terraform/ECS/RDS/KMS/S3 client implementation |
+
+---
+
+## 3. Post-Audit Remediation Status (`audit/feonk-production-readiness`)
+
+Following the initial audit baseline (`120` tests), **P0–P4**, all **4 Scrum Tasks**, and the **FeonkPay Retailer Correction & Outcome API** were implemented and verified (`143 passed, 11 warnings in 12.58s`):
+- **Completed:** P0 auth/CORS/idempotency/storage security fixes (`api_keys` DB verification, `test_token_` dev-only guard), P1 key rotation + Redis locks/sessions + fail-closed live provider checks + Docker Compose fixes, P2 real OCR/verification workers + fraud analyst feedback/drift + SaaS governance tables (`tenants`, `webhook_endpoints`, `webhook_deliveries`, `data_retention_policies`) + AML STR export, P3 S3 storage backend + `infra/aws/` Terraform IaC, P4 Global Jurisdiction Policy Engine (`IN`, `US`, `GB`, `EU`, `SG`, `AE`), 4-Tab Developer Console (`/console`) with `fraud_rules` and `compliance_alerts` (`005` migration), plus `PATCH /api/v1/applications/{id}` correction, `GET /api/v1/applications/{id}/outcome` normalized NestJS contract, and reusable `AIOKafkaProducer`.
+- **Still Remaining Before Live Production:** Live government/commercial provider onboarding & credentials (UIDAI, DigiLocker API Setu, CERSAI, ITD DSC, commercial AML feed), live WebRTC V-CIP liveness/face-matching, retraining the fraud ML model on real non-synthetic transactions, running `alembic upgrade head` against live PostgreSQL 16 + AWS Terraform apply, and independent VAPT + legal/compliance sign-off.

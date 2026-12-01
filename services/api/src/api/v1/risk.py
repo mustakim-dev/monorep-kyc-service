@@ -8,6 +8,7 @@ from services.api.src.models.entities import Application, Verification, Document
 from services.api.src.core.auth import get_current_user, UserClaims, require_permission
 from services.api.src.core.risk_engine import risk_engine, RiskAssessmentReport
 from services.api.src.core.outbox import outbox
+from services.api.src.api.v1.applications import _append_audit_log
 
 router = APIRouter(prefix="/applications/{application_id}/risk-assessment", tags=["Risk & Fraud Engine"])
 
@@ -84,6 +85,21 @@ async def assess_application_risk(
             "risk_tier": report.risk_tier,
             "recommendation": report.recommendation
         }
+    )
+
+    await _append_audit_log(
+        session=session,
+        tenant_id=claims.tenant_id,
+        event_type="RISK_ASSESSMENT_COMPLETED",
+        event_data={
+            "action": "RISK_ASSESSMENT_COMPLETED",
+            "application_id": app_entity.id,
+            "risk_score": report.total_risk_score,
+            "risk_tier": report.risk_tier,
+            "recommendation": report.recommendation,
+        },
+        actor_id=claims.user_id,
+        actor_role=claims.role,
     )
 
     await session.commit()

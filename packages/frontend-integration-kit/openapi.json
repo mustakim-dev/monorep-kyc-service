@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "FEONK KYC Backend",
-    "description": "\n# FeonkPay \u2014 KYC, KYB & Fraud Detection API\n\nBackend API for multi-tenant identity verification, business KYB, AML screening, configurable fraud rules, and real-time transaction risk scoring.\n\n### Core Capabilities\n- **Direct DigiLocker & Aadhaar Offline Flows:** OAuth 2.0 PKCE authorization, OTP verification, and RSA-2048 offline XML/QR adapters (sandbox/mock until live API Setu credentials are configured).\n- **Dual PAN Gateways:** Cashfree PAN Sync (REST) and Income Tax Department CPC 2.0 (Service ID 10001 SOAP) adapters.\n- **OCR & Document Forensics:** Tesseract 5.5 extraction with bounding-box cropping and binary/EXIF tampering checks.\n- **Field-Level Encryption:** AES-GCM-256 encryption at rest for restricted PII with multi-version key rotation (`key_id:v1`).\n- **Governance & Dual Control:** Maker-checker separation (`Submitter != Reviewer`), Four-Eyes dual approval on high-risk/PEP cases, and Redis-backed reviewer locks.\n- **Tamper-Evident Audit Chain:** HMAC-SHA256 hash-chained `audit_logs` with signed checkpoints.\n- **Hybrid ML Fraud & MLOps:** Scikit-Learn scoring (`POST /fraud/score`), configurable Velocity/Geo/Device rules, auto-flagged compliance alerts, and MLflow/Cron weekly retraining.\n\n### Interactive Developer Tools\n- **4-Tab Developer Console:** [/console](/console) (also at [/](/))\n- **PostgreSQL Schema Reference:** [/db-docs](/db-docs) \u2014 25-table interactive schema & DDL explorer\n",
+    "description": "\n# FeonkPay \u2014 KYC, KYB & Fraud Detection API\n\nBackend API for multi-tenant identity verification, business KYB, AML screening, configurable fraud rules, and real-time transaction risk scoring.\n\n### Core Capabilities\n- **Direct DigiLocker & Aadhaar Offline Flows:** OAuth 2.0 PKCE authorization + live token/e-Aadhaar XML exchange (`DIGILOCKER_PROVIDER_MODE=production|live`), OTP verification, and RSA-2048 offline XML/QR adapters.\n- **Dual PAN Gateways:** Cashfree PAN Sync (REST) and Income Tax Department CPC 2.0 (Service ID 10001 SOAP) adapters.\n- **OCR & Document Forensics:** Tesseract 5.5 extraction with bounding-box cropping, clean `ocr_status=\"failed\"` handling in production, and binary/EXIF tampering checks.\n- **Step Diagnostics & Pending-to-Complete Workflow:** `GET /api/v1/applications/{id}/tracking` and `POST /api/v1/applications/{id}/finalize` persist unfinished applications as pending (`DRAFT`) and report exact `failed_step`, `failure_reason`, and `next_pending_step` before finalizing to `APPROVED` or `REJECTED`.\n- **Field-Level Encryption:** AES-GCM-256 encryption at rest for restricted PII with multi-version key rotation (`key_id:v1`).\n- **Governance & Dual Control:** Maker-checker separation (`Submitter != Reviewer`), 15-minute exclusive reviewer lock leases, Four-Eyes dual approval on high-risk/PEP cases, and 5 granular review actions.\n- **Tamper-Evident Audit Chain:** HMAC-SHA256 hash-chained `audit_logs` (`GET /api/v1/applications/{id}/audit-trail`) with signed checkpoints.\n- **Hybrid ML Fraud & MLOps:** Scikit-Learn scoring (`POST /fraud/score`), configurable Velocity/Geo/Device rules, auto-flagged compliance alerts, and MLflow/Cron weekly retraining.\n\n### Interactive Developer Tools\n- **4-Tab Developer Console:** [/console](/console) (also at [/](/))\n- **PostgreSQL Schema Reference:** [/db-docs](/db-docs) \u2014 25-table interactive schema & DDL explorer\n",
     "version": "2.0.0"
   },
   "paths": {
@@ -2301,8 +2301,186 @@
           "KYC / KYB Applications"
         ],
         "summary": "Get Application Verification Tracking",
-        "description": "Unified verification status tracker for AI-assisted KYC:\ndocument upload -> OCR extraction -> provider verification -> risk scoring -> decision.",
+        "description": "Unified verification status tracker for AI-assisted KYC:\ndocument upload -> OCR extraction -> forensics -> provider verification -> risk scoring -> decision.\nIncludes exact failed_step, failure_reason, next_pending_step, and encryption/audit hash metadata.",
         "operationId": "get_application_verification_tracking_api_v1_applications__application_id__tracking_get",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application_id}/finalize": {
+      "post": {
+        "tags": [
+          "KYC / KYB Applications"
+        ],
+        "summary": "Finalize Application Verification",
+        "description": "Evaluate all KYC steps for an application:\n- If unfinished: keeps status pending (DRAFT/SUBMITTED/IN_REVIEW) and returns next_pending_step.\n- If a critical step failed (tampered/quarantined/provider failed): transitions to REJECTED (or REQUIRES_INFO for OCR retry) with exact failed_step & failure_reason.\n- If all steps passed (low/medium risk, non-PEP): transitions to APPROVED (completed) with HMAC-SHA256 audit hash log.",
+        "operationId": "finalize_application_verification_api_v1_applications__application_id__finalize_post",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application_id}/audit-trail": {
+      "get": {
+        "tags": [
+          "KYC / KYB Applications"
+        ],
+        "summary": "Get Application Audit Trail",
+        "description": "Return the cryptographic HMAC-SHA256 hash-chained audit trail and AES-256-GCM\nencryption metadata for an application.",
+        "operationId": "get_application_audit_trail_api_v1_applications__application_id__audit_trail_get",
         "parameters": [
           {
             "name": "application_id",
@@ -6678,6 +6856,507 @@
         }
       }
     },
+    "/api/v1/kyc/{application_id}/verify/bank-account": {
+      "post": {
+        "tags": [
+          "Individual KYC, Consents, CKYCR & V-CIP"
+        ],
+        "summary": "Verify Retailer Bank Account",
+        "description": "Verify settlement bank account via Penny-Drop & IFSC validation.\nMatches account holder name against encrypted applicant name and records\nVerification provenance + HMAC-SHA256 audit log (masked account only).",
+        "operationId": "verify_retailer_bank_account_api_v1_kyc__application_id__verify_bank_account_post",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankAccountVerifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/kyc/{application_id}/verify/gstin": {
+      "post": {
+        "tags": [
+          "Individual KYC, Consents, CKYCR & V-CIP"
+        ],
+        "summary": "Verify Retailer Gstin",
+        "description": "Verify merchant 15-character GSTIN and cross-check embedded PAN against applicant PAN.",
+        "operationId": "verify_retailer_gstin_api_v1_kyc__application_id__verify_gstin_post",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GstinVerifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/kyc/{application_id}/verify/shop-cpv": {
+      "post": {
+        "tags": [
+          "Individual KYC, Consents, CKYCR & V-CIP"
+        ],
+        "summary": "Record Shop Cpv",
+        "description": "Record Geo-Tagged Shop Photo & Customer Physical Verification (CPV) for retailer onboarding.",
+        "operationId": "record_shop_cpv_api_v1_kyc__application_id__verify_shop_cpv_post",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShopCpvRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/kyc/{application_id}/verify/face-liveness": {
+      "post": {
+        "tags": [
+          "Individual KYC, Consents, CKYCR & V-CIP"
+        ],
+        "summary": "Verify Selfie Face Match And Liveness",
+        "description": "Compare an uploaded selfie against an authorized reference ID document and verify liveness.\nFalls back to manual compliance review when liveness fails or confidence is below threshold.",
+        "operationId": "verify_selfie_face_match_and_liveness_api_v1_kyc__application_id__verify_face_liveness_post",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaceLivenessVerifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/kyc/{application_id}/webhooks/bank-verification": {
+      "post": {
+        "tags": [
+          "Individual KYC, Consents, CKYCR & V-CIP"
+        ],
+        "summary": "Bank Verification Webhook",
+        "description": "Receive async Penny-Drop webhook callbacks with HMAC-SHA256 signature verification.\nUpdates matching Verification record and records HMAC-SHA256 AuditLog entry.",
+        "operationId": "bank_verification_webhook_api_v1_kyc__application_id__webhooks_bank_verification_post",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          },
+          {
+            "name": "X-Feonk-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Feonk-Signature"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/kyc/{application_id}/screening": {
       "post": {
         "tags": [
@@ -7864,6 +8543,41 @@
         ],
         "title": "AuthorisedRole"
       },
+      "BankAccountVerifyRequest": {
+        "properties": {
+          "account_number": {
+            "type": "string",
+            "maxLength": 18,
+            "minLength": 6,
+            "title": "Account Number"
+          },
+          "ifsc": {
+            "type": "string",
+            "maxLength": 11,
+            "minLength": 11,
+            "title": "Ifsc"
+          },
+          "account_holder_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Holder Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_number",
+          "ifsc"
+        ],
+        "title": "BankAccountVerifyRequest"
+      },
       "BeneficialOwnerEvaluationResult": {
         "properties": {
           "entity_id": {
@@ -8729,6 +9443,42 @@
         ],
         "title": "EntityConstitution"
       },
+      "FaceLivenessVerifyRequest": {
+        "properties": {
+          "selfie_document_id": {
+            "type": "string",
+            "title": "Selfie Document Id"
+          },
+          "reference_document_id": {
+            "type": "string",
+            "title": "Reference Document Id"
+          },
+          "liveness_passed": {
+            "type": "boolean",
+            "title": "Liveness Passed",
+            "default": true
+          },
+          "simulated_confidence": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simulated Confidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "selfie_document_id",
+          "reference_document_id"
+        ],
+        "title": "FaceLivenessVerifyRequest"
+      },
       "FraudAssessmentHistoryItem": {
         "properties": {
           "id": {
@@ -9130,6 +9880,34 @@
         ],
         "title": "FraudScoreResponse"
       },
+      "GstinVerifyRequest": {
+        "properties": {
+          "gstin": {
+            "type": "string",
+            "maxLength": 15,
+            "minLength": 15,
+            "title": "Gstin"
+          },
+          "shop_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shop Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "gstin"
+        ],
+        "title": "GstinVerifyRequest"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -9321,6 +10099,11 @@
           "document_type": {
             "type": "string",
             "title": "Document Type"
+          },
+          "ocr_status": {
+            "type": "string",
+            "title": "Ocr Status",
+            "default": "completed"
           },
           "extracted_fields": {
             "additionalProperties": {
@@ -9834,6 +10617,77 @@
         },
         "type": "object",
         "title": "ScreeningStartRequest"
+      },
+      "ShopCpvRequest": {
+        "properties": {
+          "shop_name": {
+            "type": "string",
+            "maxLength": 150,
+            "minLength": 2,
+            "title": "Shop Name"
+          },
+          "postal_code": {
+            "type": "string",
+            "maxLength": 6,
+            "minLength": 6,
+            "title": "Postal Code"
+          },
+          "geo_lat": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Geo Lat"
+          },
+          "geo_lon": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Geo Lon"
+          },
+          "cpv_officer_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Cpv Officer Id"
+          },
+          "physical_presence_confirmed": {
+            "type": "boolean",
+            "title": "Physical Presence Confirmed",
+            "default": true
+          },
+          "shop_photo_document_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shop Photo Document Id"
+          },
+          "remarks": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remarks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "shop_name",
+          "postal_code",
+          "geo_lat",
+          "geo_lon",
+          "cpv_officer_id"
+        ],
+        "title": "ShopCpvRequest"
       },
       "SubmitApplicationRequest": {
         "properties": {

@@ -6,6 +6,7 @@ from sqlalchemy import select, update
 from datetime import datetime, timezone
 import random
 
+from services.api.src.config import settings
 from services.api.src.core.database import get_db_session
 from services.api.src.models.entities import (
     Application, ApplicationStatus, Review, DecisionType, OutboxStatus, Document, AuditLog, Verification, LegalEntity
@@ -185,12 +186,29 @@ async def create_application(
         is_pep_or_sanctioned=request.is_pep_or_sanctioned or False
     )
     session.add(app_entity)
+    await session.flush()
 
     await outbox.enqueue(
         session=session,
         tenant_id=claims.tenant_id,
         topic="kyc.application.created",
         payload={"application_id": app_entity.id, "customer_type": app_entity.customer_type}
+    )
+
+    await _append_audit_log(
+        session=session,
+        tenant_id=claims.tenant_id,
+        event_type="APPLICATION_CREATED",
+        event_data={
+            "action": "APPLICATION_CREATED",
+            "application_id": app_entity.id,
+            "customer_type": app_entity.customer_type,
+            "status": ApplicationStatus.DRAFT.value,
+            "encryption_algorithm": "AES-256-GCM",
+            "key_version": settings.PII_ACTIVE_KEY_VERSION,
+        },
+        actor_id=claims.user_id,
+        actor_role=claims.role,
     )
 
     await session.commit()
@@ -435,6 +453,145 @@ async def submit_decision(
     }
 
 
+def _evaluate_application_steps(
+    app_entity: Application,
+    docs: List[Document],
+    vers: List[Verification],
+    latest_review: Optional[Review] = None,
+) -> dict:
+    """Evaluate per-step KYC progress, exact failure step/reason, and next pending step."""
+    has_docs = len(docs) > 0
+    quarantined_docs = [d for d in docs if d.ocr_status == "quarantined"]
+    failed_ocr_docs = [d for d in docs if d.ocr_status == "failed"]
+    completed_ocr_docs = [d for d in docs if d.ocr_status == "completed"]
+    tampered_docs = [
+        d for d in docs
+        if isinstance(d.ocr_extracted_data, dict)
+        and (d.ocr_extracted_data.get("_forensics") or {}).get("is_tampered")
+    ]
+
+    malware_clean = has_docs and len(quarantined_docs) == 0
+    ocr_done = len(completed_ocr_docs) > 0
+    forensics_clean = has_docs and len(tampered_docs) == 0
+
+    provider_done = any(v.status == "SUCCESS" for v in vers)
+    failed_ver = next((v for v in vers if v.status != "SUCCESS"), None)
+    risk_scored = app_entity.risk_score is not None
+    decision_completed = app_entity.status in (ApplicationStatus.APPROVED, ApplicationStatus.REJECTED)
+
+    failed_step: Optional[str] = None
+    failure_reason: Optional[str] = None
+
+    if quarantined_docs:
+        failed_step = "malware_scan"
+        failure_reason = f"Document '{quarantined_docs[0].document_type}' failed antivirus/security check and was quarantined."
+    elif tampered_docs:
+        failed_step = "document_forensics"
+        forensics_info = (tampered_docs[0].ocr_extracted_data or {}).get("_forensics") or {}
+        flags = forensics_info.get("flags") or []
+        flag_msg = flags[0].get("message") if flags and isinstance(flags[0], dict) else "Manipulation signatures detected."
+        failure_reason = f"Document '{tampered_docs[0].document_type}' failed authenticity forensics: {flag_msg}"
+    elif failed_ocr_docs and not completed_ocr_docs:
+        failed_step = "ocr_extraction"
+        failure_reason = f"OCR extraction failed on '{failed_ocr_docs[0].document_type}': unreadable or missing text. Please re-upload a clear image/PDF."
+    elif failed_ver and not provider_done:
+        failed_step = "provider_verification"
+        failure_reason = f"External verification failed via {failed_ver.provider_id} with status '{failed_ver.status}'."
+    elif app_entity.status == ApplicationStatus.REJECTED:
+        failed_step = "compliance_review"
+        failure_reason = latest_review.reason if latest_review else "Application was rejected during compliance review."
+    elif app_entity.status == ApplicationStatus.REQUIRES_INFO:
+        failed_step = "compliance_review"
+        failure_reason = latest_review.reason if latest_review else "Additional information or clearer document required."
+
+    step_details = {
+        "application_created": {
+            "status": "completed",
+            "reason": f"Saved in {app_entity.status.value} state with AES-256-GCM encrypted PII.",
+        },
+        "document_uploaded": {
+            "status": "completed" if has_docs else "pending",
+            "reason": f"{len(docs)} document(s) uploaded." if has_docs else "Waiting for identity document upload (PAN/Aadhaar/Passport).",
+        },
+        "malware_scan": {
+            "status": "failed" if quarantined_docs else ("completed" if has_docs else "pending"),
+            "reason": failure_reason if failed_step == "malware_scan" else ("Antivirus/metadata scan clean." if has_docs else "Pending document upload."),
+        },
+        "ocr_extraction": {
+            "status": "failed" if (failed_ocr_docs and not completed_ocr_docs) else ("completed" if ocr_done else "pending"),
+            "reason": failure_reason if failed_step == "ocr_extraction" else ("OCR fields extracted." if ocr_done else "Waiting for OCR processing."),
+        },
+        "document_forensics": {
+            "status": "failed" if tampered_docs else ("completed" if has_docs else "pending"),
+            "reason": failure_reason if failed_step == "document_forensics" else ("No editing/tamper signatures found." if has_docs else "Pending document upload."),
+        },
+        "provider_verification": {
+            "status": "failed" if (failed_ver and not provider_done) else ("completed" if provider_done else "pending"),
+            "reason": failure_reason if failed_step == "provider_verification" else ("Government/provider registry verified." if provider_done else "Waiting for PAN/Aadhaar/DigiLocker verification."),
+        },
+        "risk_assessment": {
+            "status": "completed" if risk_scored else "pending",
+            "reason": f"Risk Tier: {app_entity.risk_tier} (Score: {app_entity.risk_score}/100)." if risk_scored else "Waiting for risk scoring.",
+        },
+        "decision_completed": {
+            "status": "failed" if app_entity.status in (ApplicationStatus.REJECTED, ApplicationStatus.REQUIRES_INFO) else ("completed" if app_entity.status == ApplicationStatus.APPROVED else "pending"),
+            "reason": failure_reason if failed_step == "compliance_review" else ("KYC verification completed and approved." if app_entity.status == ApplicationStatus.APPROVED else "Pending final verification/approval."),
+        },
+    }
+
+    next_pending_step: Optional[str] = None
+    if not decision_completed and not failed_step:
+        for step_name in (
+            "document_uploaded",
+            "ocr_extraction",
+            "provider_verification",
+            "risk_assessment",
+            "decision_completed",
+        ):
+            if step_details[step_name]["status"] == "pending":
+                next_pending_step = step_name
+                break
+
+    if app_entity.status == ApplicationStatus.APPROVED:
+        overall_state = "COMPLETED"
+    elif app_entity.status == ApplicationStatus.REJECTED:
+        overall_state = "REJECTED"
+    elif failed_step is not None:
+        overall_state = "ACTION_REQUIRED"
+    else:
+        overall_state = "PENDING"
+
+    encrypted_fields = [
+        name for name, col in (
+            ("full_name", app_entity.encrypted_full_name),
+            ("dob", app_entity.encrypted_dob),
+            ("tax_id", app_entity.encrypted_tax_id),
+            ("phone_number", app_entity.encrypted_phone_number),
+            ("email", app_entity.encrypted_email),
+        )
+        if col
+    ]
+
+    return {
+        "overall_state": overall_state,
+        "failed_step": failed_step,
+        "failure_reason": failure_reason,
+        "next_pending_step": next_pending_step,
+        "steps": {
+            "application_created": True,
+            "document_uploaded": has_docs,
+            "malware_clean": malware_clean,
+            "ocr_extracted": ocr_done,
+            "forensics_clean": forensics_clean,
+            "provider_verified": provider_done,
+            "risk_scored": risk_scored,
+            "decision_completed": decision_completed,
+        },
+        "step_details": step_details,
+        "encrypted_fields": encrypted_fields,
+    }
+
+
 @router.get("/{application_id}/tracking", status_code=status.HTTP_200_OK)
 async def get_application_verification_tracking(
     application_id: str,
@@ -443,7 +600,8 @@ async def get_application_verification_tracking(
 ):
     """
     Unified verification status tracker for AI-assisted KYC:
-    document upload -> OCR extraction -> provider verification -> risk scoring -> decision.
+    document upload -> OCR extraction -> forensics -> provider verification -> risk scoring -> decision.
+    Includes exact failed_step, failure_reason, next_pending_step, and encryption/audit hash metadata.
     """
     app_res = await session.execute(
         select(Application).where(Application.id == application_id, Application.tenant_id == claims.tenant_id)
@@ -462,27 +620,292 @@ async def get_application_verification_tracking(
     )
     vers = list(vers_res.scalars().all())
 
-    ocr_done = any(d.ocr_status == "completed" for d in docs)
-    malware_clean = bool(docs) and all(d.ocr_status != "quarantined" for d in docs)
-    provider_done = any(v.status == "SUCCESS" for v in vers)
+    rev_res = await session.execute(
+        select(Review)
+        .where(Review.application_id == application_id, Review.tenant_id == claims.tenant_id)
+        .order_by(Review.created_at.desc())
+        .limit(1)
+    )
+    latest_review = rev_res.scalar_one_or_none()
+
+    audit_res = await session.execute(
+        select(AuditLog)
+        .where(AuditLog.tenant_id == claims.tenant_id)
+        .order_by(AuditLog.sequence_number.desc())
+    )
+    tenant_audits = list(audit_res.scalars().all())
+    app_audits = [
+        a for a in tenant_audits
+        if isinstance(a.event_data, dict) and a.event_data.get("application_id") == application_id
+    ]
+    latest_audit = app_audits[0] if app_audits else (tenant_audits[0] if tenant_audits else None)
+
+    eval_data = _evaluate_application_steps(app_entity, docs, vers, latest_review)
 
     return {
         "application_id": app_entity.id,
         "current_status": app_entity.status.value,
+        "overall_state": eval_data["overall_state"],
         "version": app_entity.version,
         "risk_score": app_entity.risk_score,
         "risk_tier": app_entity.risk_tier,
-        "steps": {
-            "application_created": True,
-            "document_uploaded": len(docs) > 0,
-            "malware_clean": malware_clean,
-            "ocr_extracted": ocr_done,
-            "provider_verified": provider_done,
-            "risk_scored": app_entity.risk_score is not None,
-            "decision_completed": app_entity.status in [ApplicationStatus.APPROVED, ApplicationStatus.REJECTED],
-        },
+        "failed_step": eval_data["failed_step"],
+        "failure_reason": eval_data["failure_reason"],
+        "next_pending_step": eval_data["next_pending_step"],
+        "steps": eval_data["steps"],
+        "step_details": eval_data["step_details"],
         "documents_count": len(docs),
         "verifications_count": len(vers),
+        "encryption_and_audit": {
+            "encryption_algorithm": "AES-256-GCM",
+            "key_version": settings.PII_ACTIVE_KEY_VERSION,
+            "encrypted_fields": eval_data["encrypted_fields"],
+            "hmac_algorithm": "HMAC-SHA256",
+            "audit_entries_count": len(app_audits),
+            "latest_event_type": latest_audit.event_type if latest_audit else None,
+            "latest_audit_hash": latest_audit.event_hash if latest_audit else None,
+            "prev_audit_hash": latest_audit.prev_hash if latest_audit else None,
+            "audit_sequence": latest_audit.sequence_number if latest_audit else None,
+        },
+    }
+
+
+@router.post("/{application_id}/finalize", status_code=status.HTTP_200_OK)
+async def finalize_application_verification(
+    application_id: str,
+    claims: UserClaims = Depends(require_permission("applications:read")),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """
+    Evaluate all KYC steps for an application:
+    - If unfinished: keeps status pending (DRAFT/SUBMITTED/IN_REVIEW) and returns next_pending_step.
+    - If a critical step failed (tampered/quarantined/provider failed): transitions to REJECTED (or REQUIRES_INFO for OCR retry) with exact failed_step & failure_reason.
+    - If all steps passed (low/medium risk, non-PEP): transitions to APPROVED (completed) with HMAC-SHA256 audit hash log.
+    """
+    app_res = await session.execute(
+        select(Application).where(Application.id == application_id, Application.tenant_id == claims.tenant_id)
+    )
+    app_entity = app_res.scalar_one_or_none()
+    if not app_entity:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found")
+
+    docs_res = await session.execute(
+        select(Document).where(Document.application_id == application_id, Document.tenant_id == claims.tenant_id)
+    )
+    docs = list(docs_res.scalars().all())
+    vers_res = await session.execute(
+        select(Verification).where(Verification.application_id == application_id, Verification.tenant_id == claims.tenant_id)
+    )
+    vers = list(vers_res.scalars().all())
+
+    eval_data = _evaluate_application_steps(app_entity, docs, vers)
+    failed_step = eval_data["failed_step"]
+    failure_reason = eval_data["failure_reason"]
+    steps = eval_data["steps"]
+
+    if app_entity.status in (ApplicationStatus.APPROVED, ApplicationStatus.REJECTED):
+        return {
+            "application_id": app_entity.id,
+            "status": app_entity.status.value,
+            "overall_state": eval_data["overall_state"],
+            "version": app_entity.version,
+            "failed_step": failed_step,
+            "failure_reason": failure_reason,
+            "next_pending_step": None,
+            "step_details": eval_data["step_details"],
+        }
+
+    if failed_step in ("malware_scan", "document_forensics", "provider_verification"):
+        app_entity.status = ApplicationStatus.REJECTED
+        app_entity.version += 1
+        await _append_audit_log(
+            session=session,
+            tenant_id=claims.tenant_id,
+            event_type="KYC_VERIFICATION_REJECTED",
+            event_data={
+                "action": "KYC_VERIFICATION_REJECTED",
+                "application_id": app_entity.id,
+                "failed_step": failed_step,
+                "failure_reason": failure_reason,
+                "new_status": app_entity.status.value,
+            },
+            actor_id=claims.user_id,
+            actor_role=claims.role,
+        )
+        await session.commit()
+        return {
+            "application_id": app_entity.id,
+            "status": app_entity.status.value,
+            "overall_state": "REJECTED",
+            "version": app_entity.version,
+            "failed_step": failed_step,
+            "failure_reason": failure_reason,
+            "next_pending_step": None,
+            "step_details": eval_data["step_details"],
+        }
+
+    if failed_step == "ocr_extraction":
+        if app_entity.status in (ApplicationStatus.SUBMITTED, ApplicationStatus.IN_REVIEW):
+            app_entity.status = ApplicationStatus.REQUIRES_INFO
+            app_entity.version += 1
+        await _append_audit_log(
+            session=session,
+            tenant_id=claims.tenant_id,
+            event_type="KYC_STEP_FAILED",
+            event_data={
+                "action": "KYC_STEP_FAILED",
+                "application_id": app_entity.id,
+                "failed_step": failed_step,
+                "failure_reason": failure_reason,
+                "status": app_entity.status.value,
+            },
+            actor_id=claims.user_id,
+            actor_role=claims.role,
+        )
+        await session.commit()
+        return {
+            "application_id": app_entity.id,
+            "status": app_entity.status.value,
+            "overall_state": "ACTION_REQUIRED",
+            "version": app_entity.version,
+            "failed_step": failed_step,
+            "failure_reason": failure_reason,
+            "next_pending_step": "ocr_extraction",
+            "step_details": eval_data["step_details"],
+        }
+
+    all_checks_passed = (
+        steps["document_uploaded"]
+        and steps["malware_clean"]
+        and steps["ocr_extracted"]
+        and steps["forensics_clean"]
+        and steps["provider_verified"]
+        and steps["risk_scored"]
+    )
+
+    if not all_checks_passed:
+        return {
+            "application_id": app_entity.id,
+            "status": app_entity.status.value,
+            "overall_state": "PENDING",
+            "version": app_entity.version,
+            "failed_step": None,
+            "failure_reason": None,
+            "next_pending_step": eval_data["next_pending_step"],
+            "step_details": eval_data["step_details"],
+        }
+
+    if app_entity.risk_tier == "HIGH" or app_entity.is_pep_or_sanctioned:
+        if app_entity.status in (ApplicationStatus.DRAFT, ApplicationStatus.SUBMITTED):
+            app_entity.status = ApplicationStatus.IN_REVIEW
+            app_entity.version += 1
+            await session.commit()
+        return {
+            "application_id": app_entity.id,
+            "status": app_entity.status.value,
+            "overall_state": "PENDING",
+            "version": app_entity.version,
+            "failed_step": None,
+            "failure_reason": "High risk or PEP flag requires Four-Eyes compliance review.",
+            "next_pending_step": "compliance_review",
+            "step_details": eval_data["step_details"],
+        }
+
+    app_entity.status = ApplicationStatus.APPROVED
+    app_entity.version += 1
+    await _append_audit_log(
+        session=session,
+        tenant_id=claims.tenant_id,
+        event_type="KYC_VERIFICATION_COMPLETED",
+        event_data={
+            "action": "KYC_VERIFICATION_COMPLETED",
+            "application_id": app_entity.id,
+            "risk_score": app_entity.risk_score,
+            "risk_tier": app_entity.risk_tier,
+            "new_status": app_entity.status.value,
+        },
+        actor_id=claims.user_id,
+        actor_role=claims.role,
+    )
+    await outbox.enqueue(
+        session=session,
+        tenant_id=claims.tenant_id,
+        topic="kyc.application.finalized",
+        payload={"application_id": app_entity.id, "status": app_entity.status.value},
+    )
+    await session.commit()
+
+    return {
+        "application_id": app_entity.id,
+        "status": app_entity.status.value,
+        "overall_state": "COMPLETED",
+        "version": app_entity.version,
+        "failed_step": None,
+        "failure_reason": None,
+        "next_pending_step": None,
+        "step_details": eval_data["step_details"],
+    }
+
+
+@router.get("/{application_id}/audit-trail", status_code=status.HTTP_200_OK)
+async def get_application_audit_trail(
+    application_id: str,
+    claims: UserClaims = Depends(require_permission("applications:read")),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """
+    Return the cryptographic HMAC-SHA256 hash-chained audit trail and AES-256-GCM
+    encryption metadata for an application.
+    """
+    app_res = await session.execute(
+        select(Application).where(Application.id == application_id, Application.tenant_id == claims.tenant_id)
+    )
+    app_entity = app_res.scalar_one_or_none()
+    if not app_entity:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found")
+
+    audit_res = await session.execute(
+        select(AuditLog)
+        .where(AuditLog.tenant_id == claims.tenant_id)
+        .order_by(AuditLog.sequence_number.asc())
+    )
+    all_logs = list(audit_res.scalars().all())
+    app_logs = [
+        log for log in all_logs
+        if isinstance(log.event_data, dict) and log.event_data.get("application_id") == application_id
+    ]
+
+    return {
+        "application_id": application_id,
+        "tenant_id": claims.tenant_id,
+        "encryption_metadata": {
+            "algorithm": "AES-256-GCM",
+            "key_version": settings.PII_ACTIVE_KEY_VERSION,
+            "encrypted_fields_count": sum(
+                1 for col in (
+                    app_entity.encrypted_full_name,
+                    app_entity.encrypted_dob,
+                    app_entity.encrypted_tax_id,
+                    app_entity.encrypted_phone_number,
+                    app_entity.encrypted_email,
+                ) if col
+            ),
+            "hash_chain_algorithm": "HMAC-SHA256",
+        },
+        "total_events": len(app_logs),
+        "events": [
+            {
+                "sequence_number": log.sequence_number,
+                "event_type": log.event_type,
+                "actor_id": log.actor_id,
+                "actor_role": log.actor_role,
+                "prev_hash": log.prev_hash,
+                "event_hash": log.event_hash,
+                "event_data": log.event_data,
+                "created_at": log.timestamp.isoformat() if log.timestamp else None,
+            }
+            for log in app_logs
+        ],
     }
 
 

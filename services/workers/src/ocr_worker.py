@@ -49,11 +49,12 @@ async def handle_ocr_job(payload: dict):
         ocr_data = {k: v.model_dump() for k, v in result.fields.items()}
         ocr_data["_forensics"] = forensics.model_dump()
 
+        ocr_status = "failed" if result.extraction_failed else "completed"
         await session.execute(
             update(Document)
             .where(Document.id == document_id, Document.tenant_id == tenant_id)
             .values(
-                ocr_status="completed",
+                ocr_status=ocr_status,
                 ocr_model_version=result.model_version,
                 ocr_confidence_score=int(result.overall_confidence * 100),
                 ocr_extracted_data=ocr_data,

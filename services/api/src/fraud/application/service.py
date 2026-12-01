@@ -207,7 +207,10 @@ class FraudPredictionService:
                     )
                     await self.repository.session.commit()
                     try:
-                        from services.api.src.core.notification_dispatcher import dispatch_compliance_webhooks
+                        from services.api.src.core.notification_dispatcher import (
+                            dispatch_compliance_webhooks,
+                            send_compliance_email_alert,
+                        )
                         await dispatch_compliance_webhooks(
                             session=self.repository.session,
                             tenant_id=tenant_id,
@@ -221,8 +224,14 @@ class FraudPredictionService:
                                 "triggered_rules": triggered_rules,
                             },
                         )
+                        await asyncio.to_thread(
+                            send_compliance_email_alert,
+                            f"[FEONK {severity}] High-Risk Transaction Alert {request.transaction_id}",
+                            f"Alert ID: {alert.id}\nTenant: {tenant_id}\nTransaction: {request.transaction_id}\n"
+                            f"Fraud Score: {fraud_prob_rounded}\nRules: {', '.join(triggered_rules) or 'ML High-Risk Threshold'}",
+                        )
                     except Exception as wh_exc:
-                        logger.warning(f"Non-fatal webhook dispatch note: {wh_exc}")
+                        logger.warning(f"Non-fatal notification dispatch note: {wh_exc}")
                     compliance_alert_id = alert.id
                     compliance_notified = True
             except Exception as e:

@@ -112,12 +112,13 @@ app_description = """
 Backend API for multi-tenant identity verification, business KYB, AML screening, configurable fraud rules, and real-time transaction risk scoring.
 
 ### Core Capabilities
-- **Direct DigiLocker & Aadhaar Offline Flows:** OAuth 2.0 PKCE authorization, OTP verification, and RSA-2048 offline XML/QR adapters (sandbox/mock until live API Setu credentials are configured).
+- **Direct DigiLocker & Aadhaar Offline Flows:** OAuth 2.0 PKCE authorization + live token/e-Aadhaar XML exchange (`DIGILOCKER_PROVIDER_MODE=production|live`), OTP verification, and RSA-2048 offline XML/QR adapters.
 - **Dual PAN Gateways:** Cashfree PAN Sync (REST) and Income Tax Department CPC 2.0 (Service ID 10001 SOAP) adapters.
-- **OCR & Document Forensics:** Tesseract 5.5 extraction with bounding-box cropping and binary/EXIF tampering checks.
+- **OCR & Document Forensics:** Tesseract 5.5 extraction with bounding-box cropping, clean `ocr_status="failed"` handling in production, and binary/EXIF tampering checks.
+- **Step Diagnostics & Pending-to-Complete Workflow:** `GET /api/v1/applications/{id}/tracking` and `POST /api/v1/applications/{id}/finalize` persist unfinished applications as pending (`DRAFT`) and report exact `failed_step`, `failure_reason`, and `next_pending_step` before finalizing to `APPROVED` or `REJECTED`.
 - **Field-Level Encryption:** AES-GCM-256 encryption at rest for restricted PII with multi-version key rotation (`key_id:v1`).
-- **Governance & Dual Control:** Maker-checker separation (`Submitter != Reviewer`), Four-Eyes dual approval on high-risk/PEP cases, and Redis-backed reviewer locks.
-- **Tamper-Evident Audit Chain:** HMAC-SHA256 hash-chained `audit_logs` with signed checkpoints.
+- **Governance & Dual Control:** Maker-checker separation (`Submitter != Reviewer`), 15-minute exclusive reviewer lock leases, Four-Eyes dual approval on high-risk/PEP cases, and 5 granular review actions.
+- **Tamper-Evident Audit Chain:** HMAC-SHA256 hash-chained `audit_logs` (`GET /api/v1/applications/{id}/audit-trail`) with signed checkpoints.
 - **Hybrid ML Fraud & MLOps:** Scikit-Learn scoring (`POST /fraud/score`), configurable Velocity/Geo/Device rules, auto-flagged compliance alerts, and MLflow/Cron weekly retraining.
 
 ### Interactive Developer Tools

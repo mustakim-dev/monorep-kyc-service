@@ -125,3 +125,73 @@ async def test_application_with_phone_and_email_encryption():
         assert pii_data["phone_number"] == "+91 98765 44043"
         assert pii_data["email"] == "aarav.sharma@example.com"
         assert pii_data["full_name"] == "AARAV SHARMA"
+
+
+@pytest.mark.asyncio
+async def test_digilocker_live_oauth_callback_and_xml_parsing(monkeypatch):
+    from services.api.src.api.v1 import digilocker as dl_mod
+    from services.api.src.config import settings
+
+    sample_xml = """<Certificate><CertificateData><KycRes><UidData uid="XXXXXXXX1234">
+        <Poi name="PRIYA SHARMA" dob="14-02-1994" gender="F"/>
+        <Poa house="12 MG Road" loc="Indiranagar" dist="Bengaluru" state="Karnataka" pc="560038"/>
+    </UidData></KycRes></CertificateData><Signature/></Certificate>"""
+
+    parsed = dl_mod._parse_eaadhaar_xml(sample_xml)
+    assert parsed["name"] == "PRIYA SHARMA"
+    assert parsed["dob"] == "14-02-1994"
+    assert parsed["uidai_signature_valid"] is True
+    assert "560038" in parsed["address"]
+
+    with pytest.raises(ValueError):
+        dl_mod._parse_eaadhaar_xml("<!DOCTYPE foo><Certificate/>")
+
+    class _FakeResp:
+        def __init__(self, status_code, json_data=None, text=""):
+            self.status_code = status_code
+            self._json = json_data or {}
+            self.text = text
+
+        def json(self):
+            return self._json
+
+    class _FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, data=None):
+            assert data["code"] == "live_code_123"
+            assert data.get("code_verifier")
+            return _FakeResp(200, json_data={"access_token": "dl_access_tok"})
+
+        async def get(self, url, headers=None):
+            assert headers["Authorization"] == "Bearer dl_access_tok"
+            return _FakeResp(200, text=sample_xml)
+
+    monkeypatch.setattr(settings, "DIGILOCKER_PROVIDER_MODE", "production")
+    monkeypatch.setattr(settings, "DIGILOCKER_CLIENT_ID", "live_client_id")
+    monkeypatch.setattr(settings, "DIGILOCKER_CLIENT_SECRET", "live_client_secret")
+    monkeypatch.setattr(dl_mod.httpx, "AsyncClient", _FakeAsyncClient)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        auth_res = await ac.get("/api/v1/digilocker/authorize?tenant_id=tenant_fintech_alpha")
+        assert auth_res.status_code == 200
+        state = auth_res.json()["state"]
+
+        cb_res = await ac.get(
+            f"/api/v1/digilocker/callback?code=live_code_123&state={state}",
+            follow_redirects=False,
+        )
+        assert cb_res.status_code == 302
+        loc = cb_res.headers["location"]
+        assert "digilocker_status=success" in loc
+        sess_id = loc.split("session_id=")[1].split("&")[0]
+        sess = await dl_mod._load_otp_session(sess_id)
+        assert sess["name"] == "PRIYA SHARMA"
+        assert sess["aadhaar_number"] == "XXXXXXXX1234"

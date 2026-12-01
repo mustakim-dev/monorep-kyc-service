@@ -11,6 +11,7 @@ router = APIRouter(prefix="/ocr", tags=["AI Document OCR & Auto-Fill"])
 
 class OCRScanResponse(BaseModel):
     document_type: str
+    ocr_status: str = "completed"
     extracted_fields: Dict[str, Optional[str]]
     confidence_score: int
     model_version: str
@@ -71,9 +72,10 @@ async def scan_and_extract_document(
 
     return OCRScanResponse(
         document_type=document_type.upper(),
+        ocr_status="failed" if ocr_result.extraction_failed else "completed",
         extracted_fields=extracted_dict,
         confidence_score=int(ocr_result.overall_confidence * 100),
         model_version=ocr_result.model_version,
         raw_text=ocr_result.raw_text,
-        forensics=forensics.dict()
+        forensics=forensics.model_dump()
     )

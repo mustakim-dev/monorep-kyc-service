@@ -1,8 +1,8 @@
 # FEONK KYC/KYB Completion Status
 
-**Baseline date:** 29 November 2026  
-**Automated test result:** 78 passed, 8 deprecation warnings  
-**Overall implementation posture:** Core backend demonstrated; production-hardening items remain
+**Baseline date:** 01 December 2026  
+**Automated test result:** Updated in README (see `pytest tests -q`)  
+**Overall implementation posture:** Core backend, step diagnostics, AES-256-GCM encryption, HMAC-SHA256 audit trail, and live DigiLocker OAuth/XML adapter implemented; external gateway credentials and HA deployment remain.
 
 ## Completion matrix
 
@@ -10,7 +10,7 @@
 |---|---:|---|
 | Application lifecycle and state engine | Implemented | 78-test suite, state-engine and lifecycle tests |
 | Optimistic locking and version checks | Implemented | `version` fields and state/concurrency tests |
-| Idempotency middleware | Partial | Process-local cache; Redis/database sharing not implemented |
+| Idempotency middleware | Implemented (Redis + memory fallback) | `IdempotencyMiddleware` in `services/api/src/middleware/idempotency.py` |
 | Tenant isolation | Implemented for tested routes | Header/JWT agreement and tenant-filtered suites |
 | JWT and RBAC | Implemented with dev fallback | Auth/RBAC tests and route dependencies |
 | PII AES-GCM encryption | Implemented | Security tests and encrypted entity fields |
@@ -39,7 +39,7 @@
 | Load-balancer configuration | Not implemented | External Compose ingress/replicas required |
 | Shared idempotency | Not implemented | Process-local middleware |
 | Kubernetes/HA manifests | Not implemented | Docker Compose only |
-| Health/readiness split | Partial | `/health` liveness exists; dependency-aware `/ready` absent |
+| Health/readiness split | Implemented | `/health` liveness and dependency-aware `/ready` (DB, ML model, Redis) |
 | Database migrations | Implemented | Alembic files exist |
 | Backup/restore automation | Partial/documented | Report and script exist; production scheduling/PITR remain |
 | Contract artifacts | Implemented | OpenAPI and TypeScript integration kit |

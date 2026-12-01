@@ -14,6 +14,7 @@ from services.api.src.core.outbox import outbox
 from services.api.src.core.validation_rules import validation_engine, DocumentValidationEngine
 from services.api.src.core.forensics import forensics_engine
 from services.api.src.core.storage import storage_service
+from services.api.src.api.v1.applications import _append_audit_log
 
 router = APIRouter(prefix="/applications/{application_id}/verifications", tags=["Provider Verifications"])
 
@@ -175,6 +176,23 @@ async def trigger_verification(
             "status": final_status,
             "transaction_ref": provider_res.provider_transaction_ref
         }
+    )
+
+    await _append_audit_log(
+        session=session,
+        tenant_id=claims.tenant_id,
+        event_type="PROVIDER_VERIFICATION_EXECUTED",
+        event_data={
+            "action": "PROVIDER_VERIFICATION_EXECUTED",
+            "application_id": app_entity.id,
+            "document_type": request.document_type.upper(),
+            "provider_id": provider_res.provider_id,
+            "execution_mode": provider_res.execution_mode,
+            "status": final_status,
+            "transaction_ref": provider_res.provider_transaction_ref,
+        },
+        actor_id=claims.user_id,
+        actor_role=claims.role,
     )
 
     await session.commit()

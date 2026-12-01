@@ -83,3 +83,33 @@ def test_alembic_migrations_001_to_005_upgrade_cleanly(tmp_path, monkeypatch):
     assert "fraud_rules" in tables
     assert "compliance_alerts" in tables
     assert "webhook_deliveries" in tables
+
+
+def test_smtp_compliance_email_alert_dispatch(monkeypatch):
+    import smtplib
+    from services.api.src.config import settings
+    from services.api.src.core.notification_dispatcher import send_compliance_email_alert
+
+    sent_messages = []
+
+    class DummySMTP:
+        def __init__(self, host, port, timeout=5):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def send_message(self, msg):
+            sent_messages.append(msg)
+
+    monkeypatch.setattr(settings, "SMTP_ENABLED", True)
+    monkeypatch.setattr(settings, "COMPLIANCE_ALERT_EMAIL", "compliance@feonkpay.example")
+    monkeypatch.setattr(smtplib, "SMTP", DummySMTP)
+
+    ok = send_compliance_email_alert("[FEONK HIGH] Alert", "Transaction flagged for review.")
+    assert ok is True
+    assert len(sent_messages) == 1
+    assert sent_messages[0]["To"] == "compliance@feonkpay.example"

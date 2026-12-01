@@ -12,11 +12,12 @@ pytest tests -q
 ```
 
 - **Exit Code:** `0`
-- **Observed Summary (after P0–P4, 4 Scrum Tasks & CI `ml/data` fix):** `140 passed, 10 warnings in 9.90s`
+- **Observed Summary (after P0–P4, 4 Scrum Tasks, Retailer `PATCH`/Outcome & CI fixes):** `143 passed, 11 warnings in 12.58s`
 - **Skipped:** `0`
 - **Failed:** `0`
 
-### Newly Added Test Suites Since Baseline (120 -> 140)
+### Newly Added Test Suites Since Baseline (120 -> 143)
+- `tests/api/test_retailer_kyc_outcome_and_correction.py` (3 tests): `APPROVED | REJECTED | NEEDS_CORRECTION | PENDING_REVIEW` outcome mapping, `REQUIRES_INFO -> PATCH -> resubmit -> APPROVED` E2E flow, cross-tenant `404`, system-field `422`, stale-version `409`, and `REJECTED` resubmit block.
 - `tests/unit/test_p0_security_fixes.py` (6 tests): `test_token_` production rejection, `X-API-Key` DB verification/revocation, production secret fail-closed guard, storage path traversal block, idempotency path isolation, cross-tenant application read block.
 - `tests/unit/test_p1_hardening.py` (4 tests): multi-version key rotation decryption, Redis/memory async reviewer locks, fail-closed live providers & DigiLocker production mode.
 - `tests/unit/test_p2_operational_and_ai.py` (4 tests): real `ocr_worker` missing-bytes failure handling, `verification_worker` DB persistence, fraud analyst feedback & drift metrics, AML live fail-closed & STR export RBAC.

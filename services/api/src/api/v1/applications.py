@@ -8,7 +8,7 @@ import random
 
 from services.api.src.core.database import get_db_session
 from services.api.src.models.entities import (
-    Application, ApplicationStatus, Review, DecisionType, OutboxStatus, Document, AuditLog, Verification
+    Application, ApplicationStatus, Review, DecisionType, OutboxStatus, Document, AuditLog, Verification, LegalEntity
 )
 from services.api.src.core.auth import get_current_user, UserClaims, require_permission
 from services.api.src.core.security import encryptor
@@ -67,6 +67,92 @@ class DecisionSubmissionRequest(BaseModel):
     version: int = Field(..., description="Version of the application observed by reviewer for optimistic locking")
     reviewer_risk_tier: Optional[str] = None # For override logging (e.g. "LOW" vs system "HIGH")
     override_reason: Optional[str] = None # Mandatory if reviewer disagrees with system risk tier
+
+
+class UpdateApplicationRequest(BaseModel):
+    version: int = Field(..., ge=1, description="Application version for optimistic locking")
+    full_name: Optional[str] = Field(None, min_length=1, max_length=250)
+    dob: Optional[str] = Field(None, min_length=4, max_length=32)
+    tax_id: Optional[str] = Field(None, min_length=4, max_length=64)
+    phone_number: Optional[str] = Field(None, min_length=5, max_length=32)
+    email: Optional[str] = Field(None, min_length=3, max_length=250)
+    legal_name: Optional[str] = Field(None, min_length=2, max_length=250)
+    trade_name: Optional[str] = Field(None, min_length=1, max_length=250)
+    nature_of_business: Optional[str] = Field(None, min_length=2, max_length=250)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class OutcomeFieldIssue(BaseModel):
+    field: str
+    reason: str
+
+
+class SupportPathInfo(BaseModel):
+    available: bool
+    type: Optional[str] = None
+    message: str
+
+
+class ApplicationOutcomeResponse(BaseModel):
+    application_id: str
+    outcome: str # APPROVED | REJECTED | NEEDS_CORRECTION | PENDING_REVIEW
+    status: str
+    version: int
+    missing_or_invalid_fields: List[OutcomeFieldIssue] = Field(default_factory=list)
+    reason: Optional[str] = None
+    can_resubmit: bool
+    support_path: SupportPathInfo
+
+
+def normalize_application_outcome(app_status: ApplicationStatus) -> str:
+    """Centralized mapping from internal KYC workflow status to NestJS normalized outcome."""
+    if app_status == ApplicationStatus.APPROVED:
+        return "APPROVED"
+    if app_status == ApplicationStatus.REJECTED:
+        return "REJECTED"
+    if app_status == ApplicationStatus.REQUIRES_INFO:
+        return "NEEDS_CORRECTION"
+    return "PENDING_REVIEW"
+
+
+async def _append_audit_log(
+    session: AsyncSession,
+    tenant_id: str,
+    event_type: str,
+    event_data: dict,
+    actor_id: str,
+    actor_role: str,
+) -> None:
+    last_log_stmt = (
+        select(AuditLog)
+        .where(AuditLog.tenant_id == tenant_id)
+        .order_by(AuditLog.sequence_number.desc())
+        .limit(1)
+    )
+    last_log_res = await session.execute(last_log_stmt)
+    last_log = last_log_res.scalar_one_or_none()
+    next_seq = (last_log.sequence_number + 1) if last_log else 1
+    prev_hash = last_log.event_hash if last_log else GENESIS_HASH
+    now_iso = datetime.now(timezone.utc).isoformat()
+    event_hash = audit_chain.calculate_event_hash(
+        prev_hash=prev_hash,
+        timestamp_iso=now_iso,
+        event_data=event_data,
+        tenant_id=tenant_id,
+    )
+    session.add(
+        AuditLog(
+            tenant_id=tenant_id,
+            sequence_number=next_seq,
+            event_type=event_type,
+            event_data=event_data,
+            actor_id=actor_id,
+            actor_role=actor_role,
+            prev_hash=prev_hash,
+            event_hash=event_hash,
+        )
+    )
 
 @router.post("", response_model=ApplicationResponse, status_code=status.HTTP_201_CREATED)
 async def create_application(
@@ -157,37 +243,14 @@ async def get_application_pii(
         "actor_role": claims.role
     }
     
-    # Query previous audit record for cryptographic chain linkage and sequence
-    last_log_stmt = (
-        select(AuditLog)
-        .where(AuditLog.tenant_id == claims.tenant_id)
-        .order_by(AuditLog.sequence_number.desc())
-        .limit(1)
-    )
-    last_log_res = await session.execute(last_log_stmt)
-    last_log = last_log_res.scalar_one_or_none()
-    next_seq = (last_log.sequence_number + 1) if last_log else 1
-    prev_hash = last_log.event_hash if last_log else GENESIS_HASH
-    now_iso = datetime.now(timezone.utc).isoformat()
-
-    event_hash = audit_chain.calculate_event_hash(
-        prev_hash=prev_hash,
-        timestamp_iso=now_iso,
-        event_data=event_data,
-        tenant_id=claims.tenant_id
-    )
-
-    audit_entry = AuditLog(
+    await _append_audit_log(
+        session=session,
         tenant_id=claims.tenant_id,
-        sequence_number=next_seq,
         event_type="PII_ACCESSED",
         event_data=event_data,
         actor_id=claims.user_id,
         actor_role=claims.role,
-        prev_hash=prev_hash,
-        event_hash=event_hash
     )
-    session.add(audit_entry)
     await session.commit()
 
     return DecryptedPIIResponse(
@@ -421,3 +484,212 @@ async def get_application_verification_tracking(
         "documents_count": len(docs),
         "verifications_count": len(vers),
     }
+
+
+@router.patch("/{application_id}", response_model=ApplicationResponse, status_code=status.HTTP_200_OK)
+async def correct_application_fields(
+    application_id: str,
+    request: UpdateApplicationRequest,
+    claims: UserClaims = Depends(require_permission("applications:create")),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """
+    Controlled correction of permitted personal/business fields when application is in
+    DRAFT or REQUIRES_INFO. Preserves unchanged fields, enforces optimistic locking,
+    rejects system-controlled fields, and logs correction provenance.
+    """
+    res = await session.execute(
+        select(Application).where(Application.id == application_id, Application.tenant_id == claims.tenant_id)
+    )
+    app_entity = res.scalar_one_or_none()
+    if not app_entity:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found")
+
+    if app_entity.status not in (ApplicationStatus.DRAFT, ApplicationStatus.REQUIRES_INFO):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Corrections are only permitted in DRAFT or REQUIRES_INFO status (current: '{app_entity.status.value}').",
+        )
+
+    if app_entity.version != request.version:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Optimistic Lock Conflict: Expected version {request.version}, but current version is {app_entity.version}.",
+        )
+
+    changed_fields: List[str] = []
+    encrypted_field_map = {
+        "full_name": "encrypted_full_name",
+        "dob": "encrypted_dob",
+        "tax_id": "encrypted_tax_id",
+        "phone_number": "encrypted_phone_number",
+        "email": "encrypted_email",
+    }
+    for req_field, model_col in encrypted_field_map.items():
+        val = getattr(request, req_field)
+        if val is not None:
+            setattr(app_entity, model_col, encryptor.encrypt(val.strip()))
+            changed_fields.append(req_field)
+
+    if any(v is not None for v in (request.legal_name, request.trade_name, request.nature_of_business)):
+        ent_res = await session.execute(
+            select(LegalEntity).where(
+                LegalEntity.application_id == application_id,
+                LegalEntity.tenant_id == claims.tenant_id,
+            )
+        )
+        legal_entity = ent_res.scalar_one_or_none()
+        if legal_entity:
+            if request.legal_name is not None:
+                legal_entity.legal_name = request.legal_name.strip()
+                changed_fields.append("legal_name")
+            if request.trade_name is not None:
+                legal_entity.trade_name = request.trade_name.strip()
+                changed_fields.append("trade_name")
+            if request.nature_of_business is not None:
+                legal_entity.nature_of_business = request.nature_of_business.strip()
+                changed_fields.append("nature_of_business")
+
+    if not changed_fields:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No permitted fields provided for correction.",
+        )
+
+    app_entity.version += 1
+    await _append_audit_log(
+        session=session,
+        tenant_id=claims.tenant_id,
+        event_type="APPLICATION_CORRECTED",
+        event_data={
+            "action": "APPLICATION_CORRECTED",
+            "application_id": app_entity.id,
+            "changed_fields": changed_fields,
+            "new_version": app_entity.version,
+        },
+        actor_id=claims.user_id,
+        actor_role=claims.role,
+    )
+    await outbox.enqueue(
+        session=session,
+        tenant_id=claims.tenant_id,
+        topic="kyc.application.corrected",
+        payload={
+            "application_id": app_entity.id,
+            "changed_fields": changed_fields,
+            "new_version": app_entity.version,
+        },
+    )
+    await session.commit()
+    await session.refresh(app_entity)
+    return app_entity
+
+
+@router.get("/{application_id}/outcome", response_model=ApplicationOutcomeResponse, status_code=status.HTTP_200_OK)
+async def get_application_outcome(
+    application_id: str,
+    claims: UserClaims = Depends(require_permission("applications:read")),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """
+    Normalized KYC Outcome contract for NestJS & upstream onboarding consumers.
+    Maps internal workflow states to APPROVED | REJECTED | NEEDS_CORRECTION | PENDING_REVIEW
+    without exposing confidential internal reviewer notes or raw PII.
+    """
+    app_res = await session.execute(
+        select(Application).where(Application.id == application_id, Application.tenant_id == claims.tenant_id)
+    )
+    app_entity = app_res.scalar_one_or_none()
+    if not app_entity:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found")
+
+    outcome = normalize_application_outcome(app_entity.status)
+    can_resubmit = app_entity.status == ApplicationStatus.REQUIRES_INFO
+
+    rev_res = await session.execute(
+        select(Review)
+        .where(Review.application_id == application_id, Review.tenant_id == claims.tenant_id)
+        .order_by(Review.created_at.desc())
+        .limit(1)
+    )
+    latest_review = rev_res.scalar_one_or_none()
+
+    issues: List[OutcomeFieldIssue] = []
+    if outcome in ("NEEDS_CORRECTION", "REJECTED"):
+        docs_res = await session.execute(
+            select(Document).where(Document.application_id == application_id, Document.tenant_id == claims.tenant_id)
+        )
+        docs = list(docs_res.scalars().all())
+        if not docs or all(d.ocr_status == "quarantined" for d in docs):
+            issues.append(
+                OutcomeFieldIssue(
+                    field="identity_document",
+                    reason="Valid identity document is missing or quarantined.",
+                )
+            )
+        else:
+            for d in docs:
+                forensics = (d.ocr_extracted_data or {}).get("_forensics") or {}
+                if forensics.get("is_tampered"):
+                    issues.append(
+                        OutcomeFieldIssue(
+                            field="identity_document",
+                            reason="Document failed authenticity verification.",
+                        )
+                    )
+                    break
+
+        ver_res = await session.execute(
+            select(Verification)
+            .where(Verification.application_id == application_id, Verification.tenant_id == claims.tenant_id)
+            .order_by(Verification.created_at.desc())
+        )
+        for v in ver_res.scalars().all():
+            if v.status != "SUCCESS":
+                issues.append(
+                    OutcomeFieldIssue(
+                        field="tax_id",
+                        reason=f"Verification failed ({v.status}).",
+                    )
+                )
+                break
+
+        if outcome == "NEEDS_CORRECTION" and not issues:
+            issues.append(
+                OutcomeFieldIssue(
+                    field="application_details",
+                    reason=latest_review.reason if latest_review else "Additional information required.",
+                )
+            )
+
+    if outcome == "APPROVED":
+        reason_text = "KYC verification approved."
+        support_path = SupportPathInfo(available=False, type=None, message="Registration complete.")
+    elif outcome == "REJECTED":
+        reason_text = latest_review.reason if latest_review else "Application rejected."
+        support_path = SupportPathInfo(
+            available=True,
+            type="COMPLIANCE_APPEAL",
+            message="Application was rejected. Please contact FeonkPay support for appeal.",
+        )
+    elif outcome == "NEEDS_CORRECTION":
+        reason_text = latest_review.reason if latest_review else "Additional information required."
+        support_path = SupportPathInfo(
+            available=True,
+            type="CUSTOMER_SUPPORT",
+            message="Please correct the requested information and resubmit.",
+        )
+    else:
+        reason_text = "Application is pending verification or manual review."
+        support_path = SupportPathInfo(available=False, type=None, message="Review in progress.")
+
+    return ApplicationOutcomeResponse(
+        application_id=app_entity.id,
+        outcome=outcome,
+        status=app_entity.status.value,
+        version=app_entity.version,
+        missing_or_invalid_fields=issues,
+        reason=reason_text,
+        can_resubmit=can_resubmit,
+        support_path=support_path,
+    )

@@ -284,3 +284,39 @@ export interface FraudAssessmentHistoryItem {
   risk_factors?: string[] | null;
   latency_ms?: number | null;
 }
+
+export interface UpdateApplicationPayload {
+  version: number;
+  full_name?: string;
+  dob?: string;
+  tax_id?: string;
+  phone_number?: string;
+  email?: string;
+  legal_name?: string;
+  trade_name?: string;
+  nature_of_business?: string;
+}
+
+export type NormalizedOutcome = 'APPROVED' | 'REJECTED' | 'NEEDS_CORRECTION' | 'PENDING_REVIEW';
+
+export interface OutcomeFieldIssue {
+  field: string;
+  reason: string;
+}
+
+export interface SupportPathInfo {
+  available: boolean;
+  type?: string | null;
+  message: string;
+}
+
+export interface ApplicationOutcomeResponse {
+  application_id: string;
+  outcome: NormalizedOutcome;
+  status: string;
+  version: number;
+  missing_or_invalid_fields: OutcomeFieldIssue[];
+  reason?: string | null;
+  can_resubmit: boolean;
+  support_path: SupportPathInfo;
+}

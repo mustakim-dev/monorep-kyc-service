@@ -30,6 +30,18 @@ async def lifespan(app: FastAPI):
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            if "sqlite" in settings.POSTGRES_URL:
+                from sqlalchemy import text
+                res = await conn.execute(text("PRAGMA table_info(fraud_assessments)"))
+                existing_cols = {row[1] for row in res.fetchall()}
+                for col_name, col_type in {
+                    "analyst_label": "VARCHAR(32)",
+                    "analyst_feedback_notes": "TEXT",
+                    "feedback_by": "VARCHAR(64)",
+                    "feedback_at": "DATETIME",
+                }.items():
+                    if col_name not in existing_cols:
+                        await conn.execute(text(f"ALTER TABLE fraud_assessments ADD COLUMN {col_name} {col_type}"))
         logger.info("Database schema initialized successfully.")
     except Exception as e:
         logger.warning(f"Database auto-creation note (connects to external DB in full profile): {e}")

@@ -25,6 +25,7 @@ class OutboxRelayWorker:
         self.max_retries = max_retries
         self._handlers: Dict[str, List[Callable]] = {}
         self._dlq_events: List[Dict[str, Any]] = []
+        self._kafka_producer: Optional[Any] = None
         self.is_running = False
 
     def register_handler(self, topic: str, handler: Callable):
@@ -35,13 +36,18 @@ class OutboxRelayWorker:
     async def _publish_to_kafka(self, topic: str, message_id: str, payload: Dict[str, Any]) -> None:
         from aiokafka import AIOKafkaProducer
 
-        producer = AIOKafkaProducer(bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS)
-        await producer.start()
-        try:
-            body = json.dumps({"message_id": message_id, "payload": payload}).encode("utf-8")
-            await producer.send_and_wait(topic, value=body, key=message_id.encode("utf-8"))
-        finally:
-            await producer.stop()
+        if self._kafka_producer is None:
+            producer = AIOKafkaProducer(bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS)
+            await producer.start()
+            self._kafka_producer = producer
+
+        body = json.dumps({"message_id": message_id, "payload": payload}).encode("utf-8")
+        await self._kafka_producer.send_and_wait(topic, value=body, key=message_id.encode("utf-8"))
+
+    async def close(self) -> None:
+        if self._kafka_producer is not None:
+            await self._kafka_producer.stop()
+            self._kafka_producer = None
 
     async def process_batch(self, session: AsyncSession) -> int:
         """

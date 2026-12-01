@@ -3,7 +3,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688.svg)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/Docker-Lite%20%7C%20Full-2496ED.svg)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/tests-140%20passing-brightgreen.svg)](#test-and-quality-status)
+[![Tests](https://img.shields.io/badge/tests-143%20passing-brightgreen.svg)](#test-and-quality-status)
 [![Coverage](https://img.shields.io/badge/fraud%20coverage-91%25-brightgreen.svg)](#test-and-quality-status)
 
 FEONK is an enterprise, multi-tenant financial backend platform combining **KYC/KYB Identity Verification** and **AI-Powered Transaction Fraud Detection** (`POST /fraud/score`), built with FastAPI, SQLAlchemy, PostgreSQL/SQLite, Redis, S3-compatible storage, Scikit-Learn ML pipelines, and optional Kafka workers.
@@ -181,7 +181,7 @@ For real production deployment:
 
 | Group | Main operations |
 |---|---|
-| Applications | Create, read, decrypt PII, submit, and submit decision |
+| Applications | Create, read, decrypt PII, `PATCH` correction (`REQUIRES_INFO`), submit, `GET /outcome` (NestJS contract), `GET /tracking`, and submit decision |
 | Documents | Multipart upload, presigned upload, upload confirmation, download URL, list, and metadata |
 | Verifications | Trigger/list provider verification, requiring a non-quarantined document |
 | OCR | Scan a document and return extracted fields and forensics |
@@ -645,7 +645,7 @@ python3 -m pytest tests/concurrency -v
 python3 -m pytest tests/unit/test_audit_chain.py tests/unit/test_audit_tamper_detection.py -v
 ```
 
-Verified baseline: **140 tests passing** (covering Core KYC, RBI Business KYB & Individual KYC/V-CIP, AML Screening & STR Export, AI Fraud ML & Configurable Rule Engine, Compliance Auto-Flagging, P0/P1 Security Hardening, P2 Workers/Drift, and P3/P4 AWS & Global Policies).
+Verified baseline: **143 tests passing** (covering Core KYC, Retailer `PATCH` Correction & Normalized `/outcome` API, RBI Business KYB & Individual KYC/V-CIP, AML Screening & STR Export, AI Fraud ML & Configurable Rule Engine, Compliance Auto-Flagging, P0/P1 Security Hardening, P2 Workers/Drift, and P3/P4 AWS & Global Policies).
 
 ### Completion & Remaining Work Summary
 

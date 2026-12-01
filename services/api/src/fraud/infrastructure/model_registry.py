@@ -24,6 +24,43 @@ class FraudModelRegistry:
         self.default_version = default_version or settings.FRAUD_MODEL_VERSION
         self._loaded_models: Dict[str, Any] = {}
         self._metadata: Dict[str, Dict[str, Any]] = {}
+        self._previous_version: Optional[str] = None
+        pointer_path = os.path.join(self.artifact_base_dir, "active_model.json")
+        if os.path.exists(pointer_path):
+            try:
+                with open(pointer_path, "r") as f:
+                    ptr = json.load(f)
+                    if ptr.get("active_version"):
+                        self.default_version = ptr["active_version"]
+                    self._previous_version = ptr.get("previous_version")
+            except Exception:
+                pass
+
+    def promote_model(self, version: str) -> Dict[str, Any]:
+        """Validate checksum & approval before promoting `version` as active serving model."""
+        self.load_model(version)
+        prev = self.default_version if self.default_version != version else self._previous_version
+        self._previous_version = prev
+        self.default_version = version
+        os.makedirs(self.artifact_base_dir, exist_ok=True)
+        pointer_path = os.path.join(self.artifact_base_dir, "active_model.json")
+        with open(pointer_path, "w") as f:
+            json.dump({"active_version": version, "previous_version": prev}, f, indent=2)
+        return {"active_version": version, "previous_version": prev}
+
+    def rollback_model(self) -> Dict[str, Any]:
+        """Roll back to the last approved model version."""
+        if not self._previous_version:
+            raise ModelNotLoadedError("No previous model version recorded for rollback.")
+        target = self._previous_version
+        self.load_model(target)
+        old_active = self.default_version
+        self.default_version = target
+        self._previous_version = old_active
+        pointer_path = os.path.join(self.artifact_base_dir, "active_model.json")
+        with open(pointer_path, "w") as f:
+            json.dump({"active_version": target, "previous_version": old_active}, f, indent=2)
+        return {"active_version": target, "rolled_back_from": old_active}
 
     def load_model(self, version: Optional[str] = None) -> Any:
         """Load and validate an approved model artifact from disk into memory."""

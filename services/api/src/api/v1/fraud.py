@@ -7,7 +7,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from services.api.src.core.database import get_db_session
 from services.api.src.core.auth import UserClaims, require_permission
-from services.api.src.models.entities import FraudAssessment, FraudRule, ComplianceAlert
+from services.api.src.core.security import encryptor
+from services.api.src.core.notification_dispatcher import dispatch_compliance_webhooks
+from services.api.src.models.entities import (
+    FraudAssessment,
+    FraudRule,
+    ComplianceAlert,
+    WebhookEndpoint,
+    WebhookDelivery,
+)
 from services.api.src.fraud.infrastructure.model_registry import model_registry
 from services.api.src.fraud.application.rule_engine import DEFAULT_RULES
 from services.api.src.fraud.application.schemas import (
@@ -358,6 +366,7 @@ async def list_compliance_alerts(
             "notification_status": a.notification_status,
             "notification_channels": a.notification_channels or [],
             "status": a.status,
+            "assigned_to": a.assigned_to,
             "acknowledged_by": a.acknowledged_by,
             "resolved_by": a.resolved_by,
             "resolution_notes": a.resolution_notes,
@@ -405,3 +414,142 @@ async def resolve_compliance_alert(
     alert.resolution_notes = payload.resolution_notes.strip()
     await session.commit()
     return {"id": alert.id, "status": alert.status, "resolved_by": alert.resolved_by}
+
+
+class WebhookCreateRequest(BaseModel):
+    url: str = Field(..., min_length=8, max_length=500)
+    event_types: List[str] = Field(default_factory=lambda: ["fraud.high_risk.flagged"])
+    signing_secret: str = Field(..., min_length=12, max_length=256)
+
+
+@router.post("/webhooks", status_code=status.HTTP_201_CREATED, summary="Register Compliance Webhook Endpoint")
+async def register_compliance_webhook(
+    payload: WebhookCreateRequest,
+    claims: UserClaims = Depends(require_permission("applications:decide")),
+    session: AsyncSession = Depends(get_db_session),
+):
+    ep = WebhookEndpoint(
+        tenant_id=claims.tenant_id,
+        url=payload.url.strip(),
+        event_types=payload.event_types,
+        encrypted_signing_secret=encryptor.encrypt(payload.signing_secret),
+        is_active=True,
+    )
+    session.add(ep)
+    await session.commit()
+    await session.refresh(ep)
+    return {"id": ep.id, "url": ep.url, "event_types": ep.event_types, "is_active": ep.is_active}
+
+
+@router.get("/webhooks", status_code=status.HTTP_200_OK, summary="List Compliance Webhook Endpoints")
+async def list_compliance_webhooks(
+    claims: UserClaims = Depends(require_permission("applications:read")),
+    session: AsyncSession = Depends(get_db_session),
+):
+    res = await session.execute(
+        select(WebhookEndpoint).where(WebhookEndpoint.tenant_id == claims.tenant_id)
+    )
+    return [
+        {"id": ep.id, "url": ep.url, "event_types": ep.event_types, "is_active": ep.is_active}
+        for ep in res.scalars().all()
+    ]
+
+
+@router.get("/webhooks/deliveries", status_code=status.HTTP_200_OK, summary="List Compliance Webhook Deliveries")
+async def list_compliance_webhook_deliveries(
+    claims: UserClaims = Depends(require_permission("applications:read")),
+    session: AsyncSession = Depends(get_db_session),
+):
+    res = await session.execute(
+        select(WebhookDelivery)
+        .where(WebhookDelivery.tenant_id == claims.tenant_id)
+        .order_by(WebhookDelivery.created_at.desc())
+    )
+    return [
+        {
+            "id": d.id,
+            "endpoint_id": d.endpoint_id,
+            "event_type": d.event_type,
+            "status": d.status,
+            "http_status": d.http_status,
+            "last_error": d.last_error,
+            "created_at": d.created_at,
+        }
+        for d in res.scalars().all()
+    ]
+
+
+class AlertAssignRequest(BaseModel):
+    officer_id: str = Field(..., min_length=2, max_length=64)
+
+
+class AlertTransitionRequest(BaseModel):
+    status: str = Field(..., pattern="^(UNDER_INVESTIGATION|ESCALATED|RESOLVED|FALSE_POSITIVE)$")
+    notes: str = Field(..., min_length=5, max_length=1000)
+
+
+@router.post("/alerts/{alert_id}/assign", status_code=status.HTTP_200_OK, summary="Assign Compliance Case")
+async def assign_compliance_alert(
+    alert_id: str,
+    payload: AlertAssignRequest,
+    claims: UserClaims = Depends(require_permission("applications:decide")),
+    session: AsyncSession = Depends(get_db_session),
+):
+    res = await session.execute(
+        select(ComplianceAlert).where(ComplianceAlert.id == alert_id, ComplianceAlert.tenant_id == claims.tenant_id)
+    )
+    alert = res.scalar_one_or_none()
+    if not alert:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Compliance alert not found.")
+    alert.assigned_to = payload.officer_id.strip()
+    if alert.status == "OPEN":
+        alert.status = "UNDER_INVESTIGATION"
+    await session.commit()
+    return {"id": alert.id, "assigned_to": alert.assigned_to, "status": alert.status}
+
+
+@router.post("/alerts/{alert_id}/transition", status_code=status.HTTP_200_OK, summary="Transition Compliance Case Status")
+async def transition_compliance_alert(
+    alert_id: str,
+    payload: AlertTransitionRequest,
+    claims: UserClaims = Depends(require_permission("applications:decide")),
+    session: AsyncSession = Depends(get_db_session),
+):
+    res = await session.execute(
+        select(ComplianceAlert).where(ComplianceAlert.id == alert_id, ComplianceAlert.tenant_id == claims.tenant_id)
+    )
+    alert = res.scalar_one_or_none()
+    if not alert:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Compliance alert not found.")
+    alert.status = payload.status
+    alert.resolution_notes = payload.notes.strip()
+    if payload.status in ("RESOLVED", "FALSE_POSITIVE"):
+        alert.resolved_by = claims.user_id
+        alert.resolved_at = datetime.now(timezone.utc)
+    await session.commit()
+    return {"id": alert.id, "status": alert.status, "resolution_notes": alert.resolution_notes}
+
+
+class ModelPromoteRequest(BaseModel):
+    version: str = Field(..., min_length=1, max_length=32)
+
+
+@router.post("/model/promote", status_code=status.HTTP_200_OK, summary="Promote Validated Fraud Model Version")
+async def promote_fraud_model(
+    payload: ModelPromoteRequest,
+    claims: UserClaims = Depends(require_permission("applications:decide")),
+):
+    try:
+        return model_registry.promote_model(payload.version.strip())
+    except (ModelNotLoadedError, CorruptModelArtifactError) as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+@router.post("/model/rollback", status_code=status.HTTP_200_OK, summary="Roll Back Fraud Model Version")
+async def rollback_fraud_model(
+    claims: UserClaims = Depends(require_permission("applications:decide")),
+):
+    try:
+        return model_registry.rollback_model()
+    except (ModelNotLoadedError, CorruptModelArtifactError) as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

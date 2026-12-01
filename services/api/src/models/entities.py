@@ -486,7 +486,8 @@ class ComplianceAlert(Base):
     triggered_rules = Column(JSON, nullable=True)
     notification_status = Column(String(32), nullable=False, default="QUEUED") # QUEUED | SENT | FAILED
     notification_channels = Column(JSON, nullable=True)
-    status = Column(String(32), nullable=False, default="OPEN") # OPEN | ACKNOWLEDGED | ESCALATED | RESOLVED
+    status = Column(String(32), nullable=False, default="OPEN") # OPEN | UNDER_INVESTIGATION | ACKNOWLEDGED | ESCALATED | RESOLVED | FALSE_POSITIVE
+    assigned_to = Column(String(64), nullable=True)
     acknowledged_by = Column(String(64), nullable=True)
     acknowledged_at = Column(DateTime(timezone=True), nullable=True)
     resolution_notes = Column(Text, nullable=True)

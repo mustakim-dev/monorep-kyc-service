@@ -64,3 +64,14 @@ Right now, a single API process **cannot** survive 10,000 concurrent users as-is
   * **However**, [.github/workflows/ci.yml](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/.github/workflows/ci.yml) currently only runs `pytest` and OpenAPI diff — it does **not** yet run `flake8`, `black --check`, `mypy`, or `eslint` / `tsc --noEmit` on `packages/frontend-integration-kit`.
 
 Would you like me to add **automated linting & typechecking** (`flake8` / `black` / `mypy` + TypeScript `tsc --noEmit`) into `.github/workflows/ci.yml` and fix any lint issues so your CI enforces full coding standards too?
+
+
+What Is Left (Cannot Be Done Without Live Infra / Vendor Contracts)
+
+All remaining items are external infrastructure, live credentials, and regulatory/ML data rather than missing backend code:
+
+Live PostgreSQL 16 + Redis + S3/MinIO + Kafka E2E & Load Test: Run make up-full / alembic upgrade head against real PostgreSQL 16 and load-test at target concurrency (with PgBouncer for 10k+ users).
+Live Government & Commercial Credentials: Onboard and configure production keys for Cashfree/Surepass/ITD DSC (PAN), MeitY API Setu (DigiLocker), UIDAI (AUA/OVSE), CERSAI (CKYCR FI Code), and a commercial AML/PEP feed.
+Live V-CIP Video/Liveness Engine: Integrate a WebRTC + liveness/face-matching provider for VcipSession.
+Retrain Fraud ML Model on Real Transactions: Replace the synthetic PaySim dataset (paysim_synthetic_n20000_seed42) with real anonymized partner transactions.
+AWS Deployment & External Sign-off: Apply infra/aws/ Terraform (ECS, RDS Multi-AZ, ElastiCache, S3 SSE-KMS, KMS, WAF) and complete external VAPT + legal/compliance review.

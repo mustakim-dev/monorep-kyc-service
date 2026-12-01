@@ -1,5 +1,8 @@
+import re
 import time
+import uuid
 import hashlib
+from difflib import SequenceMatcher
 from typing import Dict, Any, Optional
 from pydantic import BaseModel, Field
 from enum import Enum
@@ -608,6 +611,320 @@ class AadhaarDigiLockerProvider(VerificationProvider):
         )
 
 
+class BankAccountVerificationProvider(VerificationProvider):
+    """
+    Bank Account Penny-Drop & IFSC Verification Provider (IMPS / Cashfree Verification).
+    Verifies account existence, IFSC validity, and account-holder name match.
+    """
+    IFSC_REGEX = re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$")
+
+    def __init__(self, mode: str = "sandbox"):
+        super().__init__(provider_id="BANK_PENNY_DROP", mode=mode)
+
+    async def verify(self, identity_data: Dict[str, Any]) -> ProviderVerificationResponse:
+        if not self.circuit_breaker.can_execute():
+            return ProviderVerificationResponse(
+                provider_id=self.provider_id,
+                execution_mode=self.mode,
+                status="CIRCUIT_OPEN",
+                provider_transaction_ref="cb_open",
+                is_valid=False,
+                confidence_score=0.0,
+                raw_response={},
+            )
+
+        acct_num = re.sub(r"\s+", "", str(identity_data.get("account_number", "")))
+        ifsc = str(identity_data.get("ifsc", "")).strip().upper()
+        applicant_name = str(identity_data.get("full_name", "")).strip().upper()
+        declared_holder = str(identity_data.get("account_holder_name") or applicant_name).strip().upper()
+
+        if not re.match(r"^\d{6,18}$", acct_num) or not self.IFSC_REGEX.match(ifsc):
+            return ProviderVerificationResponse(
+                provider_id=self.provider_id,
+                execution_mode=self.mode,
+                status="FAILED",
+                provider_transaction_ref=f"pd_invalid_{uuid.uuid4().hex[:10]}",
+                is_valid=False,
+                confidence_score=0.0,
+                raw_response={"error": "Invalid bank account number (6-18 digits) or IFSC format."},
+            )
+
+        masked_acct = f"{'X' * max(0, len(acct_num) - 4)}{acct_num[-4:]}"
+
+        if self.mode in ("live", "production"):
+            from services.api.src.config import settings
+            if not settings.CASHFREE_APP_ID or not settings.CASHFREE_SECRET_KEY:
+                return ProviderVerificationResponse(
+                    provider_id=self.provider_id,
+                    execution_mode=self.mode,
+                    status="FAILED",
+                    provider_transaction_ref="pd_missing_creds",
+                    is_valid=False,
+                    confidence_score=0.0,
+                    raw_response={"error": "Live Cashfree credentials not configured."},
+                )
+            try:
+                async with httpx.AsyncClient(timeout=12.0) as client:
+                    resp = await client.post(
+                        "https://api.cashfree.com/verification/bank-account/sync",
+                        headers={
+                            "x-client-id": settings.CASHFREE_APP_ID,
+                            "x-client-secret": settings.CASHFREE_SECRET_KEY,
+                            "Content-Type": "application/json",
+                        },
+                        json={"bank_account": acct_num, "ifsc": ifsc, "name": declared_holder},
+                    )
+                    if resp.status_code != 200:
+                        self.circuit_breaker.record_failure()
+                        return ProviderVerificationResponse(
+                            provider_id=self.provider_id,
+                            execution_mode=self.mode,
+                            status="FAILED",
+                            provider_transaction_ref="pd_http_err",
+                            is_valid=False,
+                            confidence_score=0.0,
+                            raw_response={"http_status": resp.status_code, "body": resp.text[:250]},
+                        )
+                    body = resp.json()
+                    is_valid = body.get("account_status") == "VALID"
+                    name_at_bank = str(body.get("name_at_bank") or declared_holder).upper()
+                    name_score = SequenceMatcher(None, applicant_name, name_at_bank).ratio() if applicant_name else 1.0
+                    self.circuit_breaker.record_success()
+                    return ProviderVerificationResponse(
+                        provider_id=self.provider_id,
+                        execution_mode=self.mode,
+                        status="SUCCESS" if is_valid else "FAILED",
+                        provider_transaction_ref=str(body.get("reference_id", f"pd_{uuid.uuid4().hex[:12]}")),
+                        is_valid=is_valid,
+                        confidence_score=round(name_score, 2),
+                        raw_response={
+                            "masked_account": masked_acct,
+                            "ifsc": ifsc,
+                            "name_at_bank": name_at_bank,
+                            "name_match_score": round(name_score, 2),
+                            "account_status": body.get("account_status"),
+                            "utr": body.get("utr"),
+                        },
+                    )
+            except Exception as e:
+                self.circuit_breaker.record_failure()
+                return ProviderVerificationResponse(
+                    provider_id=self.provider_id,
+                    execution_mode=self.mode,
+                    status="FAILED",
+                    provider_transaction_ref="pd_exc",
+                    is_valid=False,
+                    confidence_score=0.0,
+                    raw_response={"error": str(e)},
+                )
+
+        # Sandbox / mock mode
+        self.circuit_breaker.record_success()
+        name_score = SequenceMatcher(None, applicant_name, declared_holder).ratio() if (applicant_name and declared_holder) else 1.0
+        name_matched = name_score >= 0.75
+        return ProviderVerificationResponse(
+            provider_id=self.provider_id,
+            execution_mode=self.mode,
+            status="SUCCESS" if name_matched else "FAILED",
+            provider_transaction_ref=f"imps_pd_{hashlib.sha256((masked_acct + ifsc).encode()).hexdigest()[:14]}",
+            is_valid=name_matched,
+            confidence_score=round(name_score, 2),
+            raw_response={
+                "masked_account": masked_acct,
+                "ifsc": ifsc,
+                "bank_code": ifsc[:4],
+                "name_at_bank": declared_holder,
+                "name_match_score": round(name_score, 2),
+                "penny_drop_amount_inr": 1.00,
+                "utr": f"UTR{hashlib.md5((acct_num + ifsc).encode()).hexdigest()[:12].upper()}",
+                "account_status": "VALID" if name_matched else "NAME_MISMATCH",
+            },
+        )
+
+
+class GstinVerificationProvider(VerificationProvider):
+    """
+    Indian GSTIN Verification Provider for Retailer / Merchant Shop Onboarding.
+    Validates 15-character GSTIN format and cross-checks embedded PAN.
+    """
+    GSTIN_REGEX = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
+
+    def __init__(self, mode: str = "sandbox"):
+        super().__init__(provider_id="GSTIN_REGISTRY", mode=mode)
+
+    async def verify(self, identity_data: Dict[str, Any]) -> ProviderVerificationResponse:
+        if not self.circuit_breaker.can_execute():
+            return ProviderVerificationResponse(
+                provider_id=self.provider_id,
+                execution_mode=self.mode,
+                status="CIRCUIT_OPEN",
+                provider_transaction_ref="cb_open",
+                is_valid=False,
+                confidence_score=0.0,
+                raw_response={},
+            )
+
+        gstin = str(identity_data.get("gstin", "")).strip().upper()
+        applicant_pan = str(identity_data.get("pan", "")).strip().upper()
+        shop_name = str(identity_data.get("shop_name", "VERIFIED RETAIL STORE")).strip().upper()
+
+        if not self.GSTIN_REGEX.match(gstin):
+            return ProviderVerificationResponse(
+                provider_id=self.provider_id,
+                execution_mode=self.mode,
+                status="FAILED",
+                provider_transaction_ref=f"gst_invalid_{uuid.uuid4().hex[:10]}",
+                is_valid=False,
+                confidence_score=0.0,
+                raw_response={"error": "Invalid 15-character GSTIN format."},
+            )
+
+        embedded_pan = gstin[2:12]
+        pan_matches = (embedded_pan == applicant_pan) if (applicant_pan and len(applicant_pan) == 10) else True
+        if self.mode in ("live", "production"):
+            from services.api.src.config import settings
+            if not settings.CASHFREE_APP_ID or not settings.CASHFREE_SECRET_KEY:
+                return ProviderVerificationResponse(
+                    provider_id=self.provider_id,
+                    execution_mode=self.mode,
+                    status="FAILED",
+                    provider_transaction_ref="gst_missing_creds",
+                    is_valid=False,
+                    confidence_score=0.0,
+                    raw_response={"error": "Live GSTIN verification credentials not configured."},
+                )
+
+        self.circuit_breaker.record_success()
+        return ProviderVerificationResponse(
+            provider_id=self.provider_id,
+            execution_mode=self.mode,
+            status="SUCCESS" if pan_matches else "FAILED",
+            provider_transaction_ref=f"gstn_{hashlib.sha256(gstin.encode()).hexdigest()[:14]}",
+            is_valid=pan_matches,
+            confidence_score=0.98 if pan_matches else 0.0,
+            raw_response={
+                "gstin": gstin,
+                "state_code": gstin[:2],
+                "embedded_pan": embedded_pan,
+                "pan_matches_applicant": pan_matches,
+                "trade_name": shop_name,
+                "gstn_status": "ACTIVE" if pan_matches else "PAN_MISMATCH",
+            },
+        )
+
+
+class FaceMatchLivenessProvider(VerificationProvider):
+    """
+    Pluggable Selfie Face-Match & Liveness Verification Provider.
+    Compares live selfie against an authorized reference ID image and checks liveness.
+    """
+    def __init__(self, mode: str = "sandbox"):
+        super().__init__(provider_id="FACE_MATCH_LIVENESS", mode=mode)
+
+    async def verify(self, identity_data: Dict[str, Any]) -> ProviderVerificationResponse:
+        if not self.circuit_breaker.can_execute():
+            return ProviderVerificationResponse(
+                provider_id=self.provider_id,
+                execution_mode=self.mode,
+                status="CIRCUIT_OPEN",
+                provider_transaction_ref="cb_open",
+                is_valid=False,
+                confidence_score=0.0,
+                raw_response={},
+            )
+
+        selfie_sha = str(identity_data.get("selfie_sha256", ""))
+        ref_sha = str(identity_data.get("reference_sha256", ""))
+        liveness_hint = bool(identity_data.get("liveness_passed", True))
+        min_conf = float(identity_data.get("min_confidence", settings.FACE_MATCH_MIN_CONFIDENCE))
+
+        if self.mode in ("live", "production"):
+            if not settings.FACE_MATCH_API_URL or not settings.FACE_MATCH_API_KEY:
+                return ProviderVerificationResponse(
+                    provider_id=self.provider_id,
+                    execution_mode=self.mode,
+                    status="FAILED",
+                    provider_transaction_ref="fm_missing_creds",
+                    is_valid=False,
+                    confidence_score=0.0,
+                    raw_response={"error": "Live FACE_MATCH_API_URL / FACE_MATCH_API_KEY not configured."},
+                )
+            try:
+                async with httpx.AsyncClient(timeout=15.0) as client:
+                    resp = await client.post(
+                        settings.FACE_MATCH_API_URL,
+                        headers={"Authorization": f"Bearer {settings.FACE_MATCH_API_KEY}"},
+                        json={
+                            "selfie_sha256": selfie_sha,
+                            "reference_sha256": ref_sha,
+                            "selfie_b64": identity_data.get("selfie_b64"),
+                            "reference_b64": identity_data.get("reference_b64"),
+                        },
+                    )
+                    if resp.status_code != 200:
+                        self.circuit_breaker.record_failure()
+                        return ProviderVerificationResponse(
+                            provider_id=self.provider_id,
+                            execution_mode=self.mode,
+                            status="FAILED",
+                            provider_transaction_ref="fm_http_err",
+                            is_valid=False,
+                            confidence_score=0.0,
+                            raw_response={"http_status": resp.status_code},
+                        )
+                    body = resp.json()
+                    conf = float(body.get("match_confidence", 0.0))
+                    live_ok = bool(body.get("liveness_passed", False))
+                    passed = live_ok and conf >= min_conf
+                    self.circuit_breaker.record_success()
+                    return ProviderVerificationResponse(
+                        provider_id=self.provider_id,
+                        execution_mode=self.mode,
+                        status="SUCCESS" if passed else "MANUAL_REVIEW_REQUIRED",
+                        provider_transaction_ref=str(body.get("transaction_id", f"fm_{uuid.uuid4().hex[:12]}")),
+                        is_valid=passed,
+                        confidence_score=round(conf, 2),
+                        raw_response={
+                            "liveness_passed": live_ok,
+                            "match_confidence": round(conf, 2),
+                            "threshold": min_conf,
+                            "manual_review_fallback": not passed,
+                        },
+                    )
+            except Exception as e:
+                self.circuit_breaker.record_failure()
+                return ProviderVerificationResponse(
+                    provider_id=self.provider_id,
+                    execution_mode=self.mode,
+                    status="FAILED",
+                    provider_transaction_ref="fm_exc",
+                    is_valid=False,
+                    confidence_score=0.0,
+                    raw_response={"error": str(e)},
+                )
+
+        # Sandbox mode
+        self.circuit_breaker.record_success()
+        conf = float(identity_data.get("simulated_confidence", 0.93 if liveness_hint else 0.45))
+        passed = liveness_hint and conf >= min_conf
+        return ProviderVerificationResponse(
+            provider_id=self.provider_id,
+            execution_mode=self.mode,
+            status="SUCCESS" if passed else "MANUAL_REVIEW_REQUIRED",
+            provider_transaction_ref=f"fm_{hashlib.sha256((selfie_sha + ref_sha).encode()).hexdigest()[:14]}",
+            is_valid=passed,
+            confidence_score=round(conf, 2),
+            raw_response={
+                "liveness_passed": liveness_hint,
+                "match_confidence": round(conf, 2),
+                "threshold": min_conf,
+                "manual_review_fallback": not passed,
+                "selfie_sha256": selfie_sha[:16],
+                "reference_sha256": ref_sha[:16],
+            },
+        )
+
+
 # Provider Registry Factory with Pluggable Routing
 class ProviderRegistry:
     def __init__(self):
@@ -621,7 +938,11 @@ class ProviderRegistry:
             "AADHAAR": AadhaarSecureQRProvider(),
             "AADHAAR_SECURE_QR": AadhaarSecureQRProvider(),
             "AADHAAR_OFFLINE_XML": AadhaarOfflineXMLProvider(),
-            "AADHAAR_DIGILOCKER": AadhaarDigiLockerProvider(mode="sandbox")
+            "AADHAAR_DIGILOCKER": AadhaarDigiLockerProvider(mode="sandbox"),
+            # Retailer Bank, GSTIN & Face-Match Providers
+            "BANK_PENNY_DROP": BankAccountVerificationProvider(mode="sandbox"),
+            "GSTIN": GstinVerificationProvider(mode="sandbox"),
+            "FACE_MATCH_LIVENESS": FaceMatchLivenessProvider(mode=settings.FACE_MATCH_PROVIDER_MODE),
         }
 
     def get_provider(self, provider_or_doc_type: str) -> VerificationProvider:

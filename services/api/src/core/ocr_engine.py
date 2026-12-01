@@ -18,6 +18,7 @@ class OCRExtractionResult(BaseModel):
     escalated_to_medium: bool = False
     model_version: str
     raw_text: Optional[str] = None
+    extraction_failed: bool = False
 
 class DocumentParser:
     """
@@ -289,7 +290,8 @@ class MultiTierOCREngine:
         self,
         document_type: str,
         image_bytes: bytes,
-        filename: Optional[str] = None
+        filename: Optional[str] = None,
+        allow_mock_fallback: Optional[bool] = None,
     ) -> OCRExtractionResult:
         """
         Extract document attributes from real image or PDF bytes.
@@ -372,19 +374,42 @@ class MultiTierOCREngine:
 
         combined_text = (extracted_text + "\n" + "\n".join(tess_ocr_texts)).strip()
 
+        if allow_mock_fallback is None:
+            from services.api.src.config import settings
+            allow_mock_fallback = settings.FEONK_ENV != "production"
+
         if combined_text and len(combined_text) >= 10:
             res = self.extract(document_type, combined_text)
             res.model_version = "tesseract-5.5-ocr"
+            if not allow_mock_fallback and res.overall_confidence == 0.0 and all(f.value is None for f in res.fields.values()):
+                res.extraction_failed = True
+                res.model_version = "tesseract-5.5-ocr-failed"
             return res
 
-        try:
-            raw_text = image_bytes.decode("utf-8", errors="ignore").strip()
-            if len(raw_text) >= 10:
-                return self.extract(document_type, raw_text)
-        except Exception:
-            pass
+        if not is_pdf and not pil_images:
+            try:
+                raw_text = image_bytes.decode("utf-8", errors="ignore").strip()
+                if len(raw_text) >= 10:
+                    res = self.extract(document_type, raw_text)
+                    if not allow_mock_fallback and res.overall_confidence == 0.0 and all(f.value is None for f in res.fields.values()):
+                        res.extraction_failed = True
+                        res.model_version = "tesseract-5.5-ocr-failed"
+                    return res
+            except Exception:
+                pass
 
-        # Default fallback standard template
+        if not allow_mock_fallback:
+            return OCRExtractionResult(
+                document_type=document_type.upper(),
+                overall_confidence=0.0,
+                fields={},
+                escalated_to_medium=False,
+                model_version="tesseract-5.5-ocr-failed",
+                raw_text=combined_text or None,
+                extraction_failed=True,
+            )
+
+        # Non-production / dev fallback template when no readable text is present
         if document_type.upper() in ["AADHAAR", "ADHAAR"]:
             fallback = "GOVERNMENT OF INDIA 1234 5678 9012 RAHUL KUMAR SHARMA DOB: 15/08/1990"
         elif document_type.upper() == "PAN":

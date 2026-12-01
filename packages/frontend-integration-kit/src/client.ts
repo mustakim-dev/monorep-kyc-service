@@ -152,6 +152,20 @@ export class FeonkKycClient {
     });
   }
 
+  async getApplicationTracking(applicationId: string): Promise<any> {
+    return this.request<any>(`/api/v1/applications/${applicationId}/tracking`);
+  }
+
+  async finalizeApplication(applicationId: string): Promise<any> {
+    return this.request<any>(`/api/v1/applications/${applicationId}/finalize`, {
+      method: 'POST'
+    });
+  }
+
+  async getApplicationAuditTrail(applicationId: string): Promise<any> {
+    return this.request<any>(`/api/v1/applications/${applicationId}/audit-trail`);
+  }
+
   async getQueueHealth(): Promise<QueueHealthResponse> {
     return this.request<QueueHealthResponse>('/api/v1/applications/queue/health');
   }

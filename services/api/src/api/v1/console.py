@@ -248,6 +248,7 @@ CONSOLE_HTML = """<!DOCTYPE html>
  <div class="btn-group">
  <button onclick="triggerVerification()">Run Government Verification</button>
  <button class="secondary" onclick="assessRisk()">Run Explainable Risk Engine</button>
+ <button onclick="finalizeKyc()" style="background:#059669;">Finalize / Auto-Complete KYC</button>
  </div>
 
  <div id="riskAlert" class="alert"></div>
@@ -326,6 +327,16 @@ CONSOLE_HTML = """<!DOCTYPE html>
  <div style="margin-top: 14px;">
  <label>Decrypted Identity & Audit Evidence:</label>
  <pre id="piiJson">Click 'Audit Decrypted PII' to view with cryptographic audit log entry...</pre>
+ </div>
+
+ <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid #e2e8f0;">
+ <div class="btn-group" style="margin-top:0; margin-bottom: 10px;">
+ <button class="secondary" onclick="fetchTracking()">Check Step Diagnostics</button>
+ <button onclick="fetchAuditTrail()" style="background:#0f172a;">View HMAC-SHA256 Audit Chain</button>
+ </div>
+ <div id="trackingAlert" class="alert"></div>
+ <label>Step Diagnostics &amp; AES-256-GCM / HMAC-SHA256 Hash Chain:</label>
+ <pre id="auditChainJson">Run any KYC step and click 'Check Step Diagnostics' or 'View HMAC-SHA256 Audit Chain'...</pre>
  </div>
  </div>
  </div>
@@ -1028,6 +1039,65 @@ async function decryptPii() {
  document.getElementById('piiJson').innerText = JSON.stringify(data, null, 2);
  } catch (err) {
  document.getElementById('piiJson').innerText = 'Error: ' + err.message;
+ }
+}
+
+async function fetchTracking() {
+ if (!currentAppId) return showAlert('trackingAlert', 'Create or select an application first!', 'error');
+ try {
+ const res = await fetch(`/api/v1/applications/${currentAppId}/tracking`, { headers: getHeaders() });
+ const data = await res.json();
+ if (!res.ok) throw new Error(data.detail || JSON.stringify(data));
+ updateBadge(data.current_status);
+ document.getElementById('auditChainJson').innerText = JSON.stringify(data, null, 2);
+ if (data.failed_step) {
+ showAlert('trackingAlert', `Failed at <strong>${data.failed_step}</strong>: ${data.failure_reason}`, 'error');
+ } else if (data.overall_state === 'COMPLETED') {
+ showAlert('trackingAlert', 'All KYC verification steps COMPLETED (APPROVED).', 'success');
+ } else {
+ showAlert('trackingAlert', `Status: <strong>${data.overall_state}</strong> | Next Pending Step: <code>${data.next_pending_step || 'none'}</code>`, 'warning');
+ }
+ } catch (err) {
+ showAlert('trackingAlert', 'Tracking Error: ' + err.message, 'error');
+ }
+}
+
+async function finalizeKyc() {
+ if (!currentAppId) return showAlert('riskAlert', 'No active application!', 'error');
+ try {
+ const res = await fetch(`/api/v1/applications/${currentAppId}/finalize`, {
+ method: 'POST',
+ headers: getHeaders()
+ });
+ const data = await res.json();
+ if (!res.ok) throw new Error(data.detail || JSON.stringify(data));
+ currentVersion = data.version;
+ document.getElementById('statVersion').innerText = currentVersion;
+ updateBadge(data.status);
+ document.getElementById('riskJson').innerText = JSON.stringify(data, null, 2);
+ if (data.failed_step) {
+ showAlert('riskAlert', `KYC ${data.overall_state} at step <strong>${data.failed_step}</strong>: ${data.failure_reason}`, 'error');
+ } else if (data.overall_state === 'COMPLETED') {
+ showAlert('riskAlert', 'All checks passed! KYC finalized as APPROVED.', 'success');
+ } else {
+ showAlert('riskAlert', `KYC still PENDING. Next step left: <code>${data.next_pending_step}</code>`, 'warning');
+ }
+ await fetchAuditTrail();
+ } catch (err) {
+ showAlert('riskAlert', 'Finalize Error: ' + err.message, 'error');
+ }
+}
+
+async function fetchAuditTrail() {
+ if (!currentAppId) return showAlert('trackingAlert', 'Create an application first!', 'error');
+ try {
+ const res = await fetch(`/api/v1/applications/${currentAppId}/audit-trail`, { headers: getHeaders() });
+ const data = await res.json();
+ if (!res.ok) throw new Error(data.detail || JSON.stringify(data));
+ document.getElementById('auditChainJson').innerText = JSON.stringify(data, null, 2);
+ showAlert('trackingAlert', `Loaded ${data.total_events} HMAC-SHA256 hash-chained audit events (${data.encryption_metadata.algorithm}, key ${data.encryption_metadata.key_version}).`, 'success');
+ } catch (err) {
+ showAlert('trackingAlert', 'Audit Trail Error: ' + err.message, 'error');
  }
 }
 

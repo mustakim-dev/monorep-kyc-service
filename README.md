@@ -3,7 +3,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688.svg)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/Docker-Lite%20%7C%20Full-2496ED.svg)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/tests-148%20passing-brightgreen.svg)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-149%20passing-brightgreen.svg)](#testing--quality)
 
 FeonkPay's identity and risk backend handles **Retailer Registration KYC**, **Business KYB**, **AML/PEP Screening**, and **Real-Time Transaction Fraud Scoring** (`POST /fraud/score`). It is built with FastAPI, SQLAlchemy, PostgreSQL (with SQLite fallback for local dev), Redis, S3/MinIO, Scikit-Learn, and optional Kafka workers.
 
@@ -56,35 +56,46 @@ Once the server is running (`127.0.0.1:8000`), you can open any of these directl
 
 ## Quick Start
 
-### 1. Run Locally (Zero-Config SQLite)
+### 1. Run Locally (Fastest — `< 150 MB` RAM, Recommended for 8 GB Laptops)
 
 ```bash
 python3 -m pip install -e ".[dev,workers]"
 python3 -m uvicorn services.api.src.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-### 2. Run with Docker
+### 2. Run with Docker (Memory-Capped Profiles)
 
-* **Lite profile (8 GB laptops — API, PostgreSQL 16, Redis 7, S3Mock):**
+* **Lite profile (Best Docker option for 8 GB laptops — API, Postgres, Redis, S3Mock with strict `mem_limit` caps):**
   ```bash
   make up-lite
   ```
-* **Full profile (adds Kafka/KRaft, OCR/Verification/Audit workers, ClamAV, Nginx, Prometheus, Grafana, Loki, Kafka UI, MLflow, ML Trainer & weekly Cron):**
+* **Monitoring profile (Grafana, Prometheus, Loki — start only when inspecting dashboards):**
+  ```bash
+  make up-monitoring
+  ```
+* **MLOps profile (MLflow on `:5001`, ML Trainer, weekly Cron):**
+  ```bash
+  docker-compose --profile mlops up -d feonk-mlflow
+  ```
+* **Full profile (16 GB+ machines / staging — adds Kafka, workers, Nginx):**
   ```bash
   make up-full
   ```
-* **MLOps profile (`mlflow`, `ml-trainer`, `cron` — weekly retraining Sunday `02:00` via `scripts/run_retraining.sh`):**
-  ```bash
-  docker compose --profile mlops up -d
-  ```
+* **ClamAV (`security` profile — ~1.5 GB RAM, optional):** `docker-compose --profile security up -d feonk-clamav`
 
-| Monitoring / MLOps Service | Local URL |
-|---|---|
-| Grafana | `http://localhost:3000` |
-| Prometheus | `http://localhost:9090` |
-| Loki | `http://localhost:3100` |
-| Kafka UI | `http://localhost:8085` |
-| MLflow Tracking & Registry | `http://localhost:5000` |
+> **8 GB Mac / Low-Disk Tip:** `.dockerignore` keeps image builds small, and `docker-compose.yml` caps container RAM/JVM heaps. If you only need API + Console + `/db-docs`, use `make dev` or `make up-lite` and stop unused containers with `make down`. To reclaim Docker disk space, run `docker system prune -af`.
+
+| Service | Local URL | Default Username | Default Password | Notes |
+|---|---|---|---|---|
+| **Grafana** | `http://localhost:3000` | `admin` | `admin` | Set via `GRAFANA_USER` / `GRAFANA_PASSWORD` (`make up-monitoring`) |
+| **Prometheus** | `http://localhost:9090` | None *(local)* | None *(local)* | Scrapes `/metrics`; put behind reverse-proxy basic auth in prod |
+| **Loki** | `http://localhost:3100` | None *(local)* | None *(local)* | Internal log store queried by Grafana (`make up-monitoring`) |
+| **Kafka UI** | `http://localhost:8085` | `admin` | `feonk_kafka_dev` | Login form enabled via `KAFKA_UI_USER` / `KAFKA_UI_PASSWORD` (`make up-full`) |
+| **MLflow Tracking** | `http://localhost:5001` | None *(local)* | None *(local)* | Mapped to `5001` to avoid macOS AirPlay on `5000` (`--profile mlops`) |
+| **PostgreSQL 16** | `localhost:5433` | `feonk_user` | `feonk_secret_pass` | Mapped to `5433` to avoid local Postgres `5432` conflict (`make up-lite`) |
+| **S3Mock / MinIO** | `http://localhost:9000` | `feonk_minio` | `feonk_minio_pass` | Local S3 bucket `feonk-documents` (`make up-lite`) |
+
+> **Security Note:** All usernames and passwords above are **local development defaults only**. Override them via environment variables / AWS Secrets Manager before any staging or production deployment.
 
 ---
 
@@ -94,11 +105,11 @@ All protected endpoints use `X-Tenant-ID` plus either `Authorization: Bearer <JW
 
 | Area | Key Endpoints |
 |---|---|
-| **Retailer KYC & NestJS Integration** | `POST /api/v1/applications`, `GET /api/v1/applications/{id}`, `PATCH /api/v1/applications/{id}` (corrections in `DRAFT`/`REQUIRES_INFO`), `POST /api/v1/applications/{id}/submit`, `GET /api/v1/applications/{id}/tracking`, `GET /api/v1/applications/{id}/outcome` (`APPROVED \| REJECTED \| NEEDS_CORRECTION \| PENDING_REVIEW`), `GET /api/v1/applications/{id}/pii` |
+| **Retailer KYC & NestJS Integration** | `POST /api/v1/applications` (saves unfinished data in `DRAFT`/pending with AES-256-GCM PII), `GET /api/v1/applications/{id}`, `PATCH /api/v1/applications/{id}`, `POST /api/v1/applications/{id}/submit`, `GET /api/v1/applications/{id}/tracking` (step-level status, `failed_step`, `failure_reason`, `next_pending_step`, encryption/hash metadata), `POST /api/v1/applications/{id}/finalize` (auto-completes `APPROVED` or `REJECTED`/`REQUIRES_INFO` on failure), `GET /api/v1/applications/{id}/audit-trail` (HMAC-SHA256 hash chain), `GET /api/v1/applications/{id}/outcome` (`APPROVED \| REJECTED \| NEEDS_CORRECTION \| PENDING_REVIEW`), `GET /api/v1/applications/{id}/pii` |
 | **Documents, OCR & Forensics** | `POST /api/v1/applications/{id}/documents/upload`, `POST .../presign-upload`, `POST .../confirm`, `GET .../download-url`, `POST /api/v1/ocr/scan` |
 | **Verifications & DigiLocker** | `POST /api/v1/applications/{id}/verifications`, `GET /api/v1/digilocker/authorize`, `GET /api/v1/digilocker/callback`, `POST /api/v1/digilocker/request-otp`, `POST /api/v1/digilocker/verify-otp` |
 | **Reviews & Governance** | `POST /api/v1/applications/{id}/decisions` (`APPROVE`, `REJECT`, `REQUEST_MORE_INFO`, `ESCALATE`, `SEND_TO_SENIOR`), `POST /api/v1/applications/{id}/lock`, `DELETE .../lock`, `GET /api/v1/applications/queue/health` |
-| **Business KYB & Individual RBI** | `POST /api/v1/kyb/{id}/entity`, `POST .../authorised-persons`, `POST .../beneficial-owners`, `POST .../ownership-links`, `GET .../bo-graph`, `POST /api/v1/kyc/{id}/individual/address`, `POST .../consents`, `POST .../verify/ckyc`, `POST .../verify/vcip/start` |
+| **Business KYB & Individual RBI** | `POST /api/v1/kyb/{id}/entity`, `POST .../authorised-persons`, `POST .../beneficial-owners`, `POST .../ownership-links`, `GET .../bo-graph`, `POST /api/v1/kyc/{id}/individual/address`, `POST .../consents`, `POST .../verify/ckyc`, `POST .../verify/vcip/start`, `POST .../verify/face-liveness`, `POST .../verify/bank-account` (Penny-Drop & IFSC), `POST .../webhooks/bank-verification`, `POST .../verify/gstin`, `POST .../verify/shop-cpv` (Geo-Tagged Shop CPV) |
 | **AML & Periodic Reviews** | `POST /api/v1/kyc/{id}/screening`, `POST .../matches/{mid}/resolve`, `GET .../screening/export-str`, `POST /api/v1/kyc/{id}/periodic-review` |
 | **ML Fraud, Rules & Alerts** | `POST /fraud/score` (returns `fraud_probability`, `risk_score`, `risk_level`, `prediction`), `GET /api/v1/fraud/model/info`, `POST .../model/promote`, `POST .../model/rollback`, `GET /api/v1/fraud/assessments/{txn_id}`, `POST .../feedback`, `GET /api/v1/fraud/metrics/drift`, `GET/POST/PATCH /api/v1/fraud/rules`, `GET /api/v1/fraud/alerts`, `POST .../assign`, `POST .../transition`, `POST .../acknowledge`, `POST .../resolve`, `POST/GET /api/v1/fraud/webhooks` |
 | **Global Jurisdiction Policies** | `GET /api/v1/policies`, `GET /api/v1/policies/{jurisdiction_code}` (`IN`, `US`, `GB`, `EU`, `SG`, `AE`) |
@@ -107,7 +118,7 @@ All protected endpoints use `X-Tenant-ID` plus either `Authorization: Bearer <JW
 
 ## PostgreSQL Database Schema Design (24 Tables)
 
-Full ER diagram and retention rules live in [POSTGRES_DB_DESIGN.md](docs/POSTGRES_DB_DESIGN.md), ORM models in [entities.py](services/api/src/models/entities.py), Alembic migrations in `alembic/versions/001`–`005`, and interactive DDL at **`http://127.0.0.1:8000/db-docs`**.
+Full ER diagram and retention rules live in [POSTGRES_DB_DESIGN.md](docs/POSTGRES_DB_DESIGN.md), ORM models in [entities.py](services/api/src/models/entities.py), Alembic migrations in `alembic/versions/001`–`006`, and interactive DDL at **`http://127.0.0.1:8000/db-docs`**.
 
 | Domain | Table Name | Key Fields |
 |---|---|---|
@@ -127,7 +138,7 @@ Full ER diagram and retention rules live in [POSTGRES_DB_DESIGN.md](docs/POSTGRE
 | **AML & Periodic Reviews** | `periodic_kyc_reviews` | `id`, `tenant_id`, `application_id`, `risk_category`, `interval_years`, `last_kyc_updated_at`, `next_kyc_due_at`, `review_status`, `advance_notice_count`, `reminder_count` |
 | **AI Transaction Fraud** | `fraud_assessments` | `id`, `tenant_id`, `transaction_id`, `fraud_score`, `risk_level`, `model_version`, `status`, `risk_factors`, `features_snapshot`, `latency_ms`, `analyst_label`, `analyst_feedback_notes`, `feedback_by` |
 | **AI Transaction Fraud** | `fraud_rules` | `id`, `tenant_id`, `rule_code`, `name`, `rule_type`, `threshold_config`, `risk_points`, `is_active` |
-| **AI Transaction Fraud** | `compliance_alerts` | `id`, `tenant_id`, `assessment_id`, `transaction_id`, `severity`, `fraud_score`, `triggered_rules`, `notification_status`, `notification_channels`, `status`, `acknowledged_by`, `resolved_by`, `resolution_notes` |
+| **AI Transaction Fraud** | `compliance_alerts` | `id`, `tenant_id`, `assessment_id`, `transaction_id`, `severity`, `fraud_score`, `triggered_rules`, `notification_status`, `notification_channels`, `status`, `assigned_to`, `acknowledged_by`, `resolved_by`, `resolution_notes` |
 | **Security & Governance** | `api_keys` | `id`, `tenant_id`, `key_prefix`, `key_hash`, `role`, `is_active`, `expires_at`, `revoked_at` |
 | **Security & Governance** | `tenants` | `id`, `name`, `jurisdiction_code`, `policy_version`, `is_active` |
 | **Webhooks & Retention** | `webhook_endpoints` | `id`, `tenant_id`, `url`, `event_types`, `encrypted_signing_secret`, `is_active` |
@@ -141,7 +152,7 @@ Full ER diagram and retention rules live in [POSTGRES_DB_DESIGN.md](docs/POSTGRE
 ## Testing & Quality
 
 ```bash
-# Run full test suite (148 tests)
+# Run full test suite (149 tests)
 python3 -m pytest tests -q
 
 # Run static checks (same as GitHub Actions CI)

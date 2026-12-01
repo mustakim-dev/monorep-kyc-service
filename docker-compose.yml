@@ -12,7 +12,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-feonk_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-feonk_secret_pass}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -39,17 +39,17 @@ services:
     image: adobe/s3mock:latest
     container_name: feonk-minio
     profiles: ["lite", "full"]
-    mem_limit: 384m
+    mem_limit: 768m
     environment:
       initialBuckets: ${MINIO_BUCKET:-feonk-documents}
-      JAVA_TOOL_OPTIONS: "-Xmx256m -Xms128m"
+      JAVA_TOOL_OPTIONS: "-Xmx512m -Xms256m"
     ports:
       - "${MINIO_PORT:-9000}:9090"
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:9090/feonk-documents || exit 0"]
       interval: 10s
       timeout: 5s
-      retries: 3
+      retries: 5
 
   feonk-api:
     build:
@@ -192,6 +192,8 @@ services:
     image: grafana/loki:2.9.4
     container_name: feonk-loki
     profiles: ["full", "monitoring"]
+    user: "0:0"
+    mem_limit: 256m
     volumes:
       - ./deploy/monitoring/loki/loki-config.yml:/etc/loki/local-config.yaml
       - loki-data:/tmp/loki
@@ -215,8 +217,8 @@ services:
     container_name: feonk-grafana
     profiles: ["full", "monitoring"]
     environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
       - GF_USERS_ALLOW_SIGN_UP=false
       - GF_AUTH_ANONYMOUS_ENABLED=false
     volumes:
@@ -238,6 +240,9 @@ services:
     environment:
       - KAFKA_CLUSTERS_0_NAME=feonk-kafka-cluster
       - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=feonk-kafka:9092
+      - AUTH_TYPE=LOGIN_FORM
+      - SPRING_SECURITY_USER_NAME=${KAFKA_UI_USER:-admin}
+      - SPRING_SECURITY_USER_PASSWORD=${KAFKA_UI_PASSWORD:-feonk_kafka_dev}
 
   feonk-nginx:
     image: nginx:1.27-alpine
@@ -266,8 +271,9 @@ services:
     image: ghcr.io/mlflow/mlflow:v2.17.2
     container_name: feonk-mlflow
     profiles: ["full", "mlops"]
+    mem_limit: 384m
     ports:
-      - "5000:5000"
+      - "${MLFLOW_PORT:-5001}:5000"
     command: >
       mlflow server
       --host 0.0.0.0

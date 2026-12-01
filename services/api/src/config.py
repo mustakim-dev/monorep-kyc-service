@@ -94,6 +94,12 @@ class Settings(BaseSettings):
     AML_PROVIDER_MODE: str = "sandbox" # "sandbox" | "live"
     AML_PROVIDER_API_KEY: Optional[str] = None
 
+    # Face Match & Liveness (V-CIP)
+    FACE_MATCH_PROVIDER_MODE: str = "sandbox" # "sandbox" | "live"
+    FACE_MATCH_API_URL: Optional[str] = None
+    FACE_MATCH_API_KEY: Optional[str] = None
+    FACE_MATCH_MIN_CONFIDENCE: float = 0.80
+
     # Compliance SMTP Email Alerts & MLflow Tracking
     SMTP_ENABLED: bool = False
     SMTP_HOST: str = "localhost"

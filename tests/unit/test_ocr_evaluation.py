@@ -94,3 +94,37 @@ async def test_aadhaar_pdf_ocr_extraction():
         assert json_data["extracted_fields"]["dob"] == "1988-04-12"
         assert json_data["extracted_fields"]["full_name"] == "AMIT RAJESH VERMA"
         assert json_data["forensics"]["image_metadata"]["aspect_ratio"] is not None
+
+
+@pytest.mark.asyncio
+async def test_ocr_fails_cleanly_in_production_without_mock_fallback(monkeypatch):
+    from httpx import AsyncClient, ASGITransport
+    from services.api.src.main import app
+    from services.api.src.config import settings
+    from PIL import Image
+    import io
+
+    img = Image.new("RGB", (856, 540), color=(255, 255, 255))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+
+    res_direct = ocr_engine.extract_from_bytes(
+        "PAN", buf.getvalue(), filename="blank.png", allow_mock_fallback=False
+    )
+    assert res_direct.extraction_failed is True
+    assert res_direct.overall_confidence == 0.0
+    assert res_direct.fields == {}
+    assert res_direct.model_version == "tesseract-5.5-ocr-failed"
+
+    monkeypatch.setattr(settings, "FEONK_ENV", "production")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        res = await ac.post(
+            "/api/v1/ocr/scan",
+            files={"file": ("blank_prod.png", buf.getvalue(), "image/png")},
+            data={"document_type": "PAN"},
+        )
+        assert res.status_code == 200
+        data = res.json()
+        assert data["ocr_status"] == "failed"
+        assert data["confidence_score"] == 0
+        assert data["extracted_fields"] == {}

@@ -1,114 +1,185 @@
-Here is a genuine, code-grounded breakdown of the models, 10,000-user scalability, unit economics, per-user/tenant monitoring, and linting/coding standards across your 4 Scrum stories.
+# **FeonkPay – Complete Implementation Plan**
 
----
+Based on your latest document, the implementation should be divided into **10 phases**, taking the existing KYC/KYB backend from its current state to production readiness.
 
-### 1. Which Models Are Used?
+The priority is to complete missing backend modules first, then strengthen security, integrate live providers, and finally deploy.
 
-1. **AI Transaction Fraud Detection (`/fraud/score`):**
-   - **Model:** Scikit-Learn `RandomForestClassifier` (`model_version: "v1"`), saved in [model.joblib](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/ml/artifacts/v1/model.joblib) with metadata in [metadata.json](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/ml/artifacts/v1/metadata.json).
-   - **Features (11):** `amount`, `transaction_hour`, `transaction_frequency`, `is_new_device`, `is_new_location`, `amount_to_avg_ratio`, `account_age_days`, `failed_attempts`, `is_night_transaction`, `high_velocity_flag`, `device_location_risk`.
-   - **Performance & Integrity:** `n_jobs=1` for single-row low-latency inference (~`0.005 ms` model inference in `metadata.json`), SHA-256 checksum verified at startup in [model_registry.py](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/services/api/src/fraud/infrastructure/model_registry.py).
-   - **Important Honesty Note:** Currently trained on **synthetic PaySim data** (`paysim_synthetic_n20000_seed42`). Before live fraud blocking, it must be retrained on real anonymized production transactions.
-2. **Document OCR & Forensics (`/ocr/scan` & `ocr_worker.py`):**
-   - **Model:** **Tesseract 5.5 LSTM** + `pdfplumber` / `pypdfium2` + deterministic regex parsers (`parse_pan`, `parse_aadhaar`, `parse_passport`) in [ocr_engine.py](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/services/api/src/core/ocr_engine.py) and EXIF/binary/ID-1 ratio checks in [forensics.py](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/services/api/src/core/forensics.py).
+## **Phase roadmap**
 
----
+**Phase 1–4: Complete KYC functionality**
 
-### 2. How to Go Live & Survive 10,000 Concurrent Users
+Local development
 
-Right now, a single API process **cannot** survive 10,000 concurrent users as-is. Here is what survives 10,000 concurrent users and the exact bottlenecks in the current code to fix before load-testing:
+1. **Phase 1 – Repository audit and baseline**
+   - Verify existing endpoints and modules.
+   - Run all existing 154 tests.
+   - Identify incomplete implementations.
+   - Verify database migrations and lifecycle transitions.
 
-| Layer | How It Survives 10,000 Concurrent Users | Current Code Bottleneck to Fix |
-|---|---|---|
-| **API Compute** | AWS ALB + ECS Fargate autoscaling (e.g., 10–30 tasks, 2–4 Uvicorn workers each) | Stateless except `ProviderRegistry._dedup_cache` (in-memory) — move dedup cache to Redis |
-| **Database** | Amazon RDS PostgreSQL 16 Multi-AZ + **PgBouncer** (transaction pooling) + Read Replicas | [database.py](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/services/api/src/core/database.py) uses `pool_size=20, max_overflow=10` per process; 20 ECS tasks × 30 connections = 600 DB connections unless PgBouncer sits in front; `audit_logs` sequence increment needs a tenant-level lock (`SELECT ... FOR UPDATE`) under high concurrency |
-| **Document Uploads** | Clients upload directly to S3 via **Presigned PUT URLs** (`POST /presign-upload`), keeping heavy binary traffic off FastAPI | Ensure clients use presigned S3 URLs (`STORAGE_BACKEND=s3`) instead of multipart upload through the API |
-| **Async OCR & Alerts** | Kafka (`full` profile / AWS MSK) + autoscaled `ocr_worker`, `verification_worker`, `audit_worker` | [outbox_relay.py](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/services/api/src/core/outbox_relay.py) creates a new `AIOKafkaProducer` per message (`_publish_to_kafka`); reuse a single persistent producer per worker |
-| **Rate Limiting & Cache** | AWS WAFv2 (IP rate limiting) + ElastiCache Redis (idempotency, locks, OTP sessions) | Add FastAPI/Redis per-tenant rate-limiting middleware |
+   Deliverable: Verified implementation gap report.
+2. **Phase 2 – Bank Account Verification**
+   - Penny-drop verification.
+   - IFSC validation.
+   - Bank account holder name matching.
+   - PAN/Aadhaar verified-name comparison.
+   - Provider adapter and webhook handling.
+   - Retry, timeout and failure handling.
 
-**Before Going Live Checklist:**
-1. Set `FEONK_ENV=production`, inject real `JWT_SECRET`, `PII_MASTER_KEY`, `AUDIT_HMAC_KEY` from AWS Secrets Manager / KMS.
-2. Run `alembic upgrade head` against PostgreSQL 16 (`001` through `005`).
-3. Onboard & configure live credentials for Cashfree/Surepass/ITD, DigiLocker (API Setu), UIDAI, CERSAI, and commercial AML.
+   Deliverable: Complete bank verification module.
+3. **Phase 3 – Shop Verification and GSTIN**
+   - Shop/business details.
+   - GSTIN verification API adapter.
+   - Geo-tagged shop photographs.
+   - GPS coordinate validation.
+   - Field officer verification.
+   - CPV approval and rejection workflow.
 
----
+   Deliverable: Retailer business verification module.
+4. **Phase 4 – Selfie, Face Match and Liveness**
+   - Selfie capture and secure storage.
+   - Face matching against an authorized reference image.
+   - Liveness provider integration.
+   - Verification confidence and failure handling.
+   - Manual review fallback.
 
-### 3. Cost Per User & Transaction Per User (Genuine Model)
+   Deliverable: Functional V-CIP verification module.
 
-* **KYC Onboarding (One-Time per User):**
-  * **Direct Government DigiLocker / Aadhaar Offline XML / Secure QR:** **₹0.00 / user** government API fee (requires official MeitY/UIDAI onboarding); only compute/storage cost.
-  * **Commercial GSP APIs (PAN / GSTIN / Bank Penny-Drop / AML):** Billed per API call by commercial vendors (Cashfree, Surepass, AML providers) based on your negotiated contract volume.
-  * **OCR & Fraud ML Inference:** **₹0.00 per-call license fee** (self-hosted Tesseract + Scikit-Learn `RandomForest` inside your ECS containers).
-* **Infrastructure Cost Scaling (AWS `ap-south-1`):**
-  * Fixed baseline: RDS Multi-AZ + ElastiCache + ALB + NAT + CloudWatch.
-  * Variable per user/transaction: S3 document storage (~KB–MB per doc) + ECS CPU/RAM during OCR + CloudWatch log ingestion. Using presigned S3 URLs and `RandomForest` (`n_jobs=1`, `<1 ms` CPU) keeps per-transaction compute cost minimal.
+**Phase 5–7: Compliance and security**
 
----
+Integration
 
-### 4. Monitoring Per User & Per Tenant
+5. **Phase 5 – DigiLocker and Government Integration**
+   - Complete OAuth 2.0 PKCE.
+   - Callback and state validation.
+   - Signed e-Aadhaar XML validation.
+   - Production credentials and callback allowlisting.
+   - Verify sandbox versus live execution.
+   - Keep direct UIDAI OTP integration separate; it requires an authorized ASA/AUA route.
 
-1. **Request & Correlation Tracing:** Every request binds `X-Tenant-ID` + `X-Correlation-ID` (`LoggingMiddleware`), outputting single-line JSON logs with PII redacted (`logging_sanitizer.py`) to **Loki** / **CloudWatch Logs** (180-day CERT-In retention).
-2. **Per-User / Per-Transaction Audit Trail:**
-   - **KYC:** `audit_logs` stores `actor_id`, `actor_role`, `tenant_id`, and `event_data` in an HMAC-SHA256 hash chain; `GET /api/v1/applications/{id}/tracking` tracks every user's KYC step.
-   - **Fraud:** `fraud_assessments` stores `transaction_id`, `tenant_id`, `fraud_score`, `risk_level`, `features_snapshot`, `latency_ms`, and `analyst_label`.
-   - **Alerts:** `compliance_alerts` tracks `OPEN -> ACKNOWLEDGED -> RESOLVED` per flagged transaction.
-3. **Metrics (`/metrics` -> Prometheus -> Grafana):** Tracks HTTP request rates, p95/p99 latency, queue health SLA (`>12h` warning, `>24h` breach), and fraud drift (`GET /api/v1/fraud/metrics/drift`). *(Note: avoid putting unbounded `user_id` labels directly on Prometheus counters to prevent cardinality explosion; query per-user traces in Loki/CloudWatch/PostgreSQL instead.)*
+   Deliverable: Production-ready identity verification adapter.
+6. **Phase 6 – PAN, AML and Risk Engine**
+   - Cashfree production PAN verification.
+   - Income Tax CPC 2.0 integration if authorized.
+   - Three-way PAN matching.
+   - Live PEP and sanctions screening.
+   - Risk score and risk-tier validation.
+   - High-risk escalation and compliance review.
 
----
+   Deliverable: Complete government and financial verification pipeline.
+7. **Phase 7 – Security and Audit Hardening**
+   - KMS/Vault integration.
+   - AES-256-GCM key rotation.
+   - Separate JWT, PII and audit keys.
+   - ClamAV live malware scanning.
+   - Asymmetric audit checkpoint signing.
+   - Secrets Manager integration.
+   - PII-safe logging and access controls.
 
-### 5. 4 Stories / 4 Tasks + Testing + Linting & Coding Standards
+   Deliverable: Production-grade security controls.
 
-* **Testing (Verified):** `140 passed, 10 warnings in 10.53s` covering all 4 Scrum stories (`tests/api/test_scrum_4_tasks.py`), P0–P4 hardening, concurrency, ML training, and end-to-end KYC.
-* **Linting & Coding Standards Gap Found:**
-  * [pyproject.toml](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/pyproject.toml) already includes `flake8>=7.0.0`, `mypy>=1.9.0`, and `black>=24.3.0` under `[project.optional-dependencies] dev`.
-  * **However**, [.github/workflows/ci.yml](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/.github/workflows/ci.yml) currently only runs `pytest` and OpenAPI diff — it does **not** yet run `flake8`, `black --check`, `mypy`, or `eslint` / `tsc --noEmit` on `packages/frontend-integration-kit`.
+**Phase 8–10: Production readiness**
 
-Would you like me to add **automated linting & typechecking** (`flake8` / `black` / `mypy` + TypeScript `tsc --noEmit`) into `.github/workflows/ci.yml` and fix any lint issues so your CI enforces full coding standards too?
+Deployment
 
+8. **Phase 8 – Workflow and Compliance Completion**
+   - End-to-end KYC/KYB orchestration.
+   - Maker-checker and four-eyes approval.
+   - Retry and idempotency.
+   - Pending, rejected, requires-info and approved states.
+   - Reviewer assignment and escalation.
+   - Complete application tracking and audit history.
 
-What Is Left (Cannot Be Done Without Live Infra / Vendor Contracts)
+   Deliverable: Fully integrated KYC lifecycle.
+9. **Phase 9 – Infrastructure and Scalability**
+   - TLS API gateway and load balancer.
+   - Minimum two API replicas.
+   - OCR, verification and audit workers.
+   - Managed PostgreSQL with PITR.
+   - Managed Redis and Kafka.
+   - Encrypted S3-compatible object storage.
+   - Prometheus/Grafana monitoring and alerting.
+   - Backup restoration and disaster recovery.
 
-All remaining items are external infrastructure, live credentials, and regulatory/ML data rather than missing backend code:
+   Deliverable: Highly available deployment infrastructure.
+10. **Phase 10 – Testing and Production Launch**
+    - Unit and integration testing.
+    - Provider sandbox and contract testing.
+    - End-to-end KYC scenarios.
+    - Security and penetration testing.
+    - Load and concurrency testing.
+    - Failure recovery and backup restoration.
+    - Production smoke tests.
+    - Controlled rollout and monitoring.
 
-Live PostgreSQL 16 + Redis + S3/MinIO + Kafka E2E & Load Test: Run make up-full / alembic upgrade head against real PostgreSQL 16 and load-test at target concurrency (with PgBouncer for 10k+ users).
-Live Government & Commercial Credentials: Onboard and configure production keys for Cashfree/Surepass/ITD DSC (PAN), MeitY API Setu (DigiLocker), UIDAI (AUA/OVSE), CERSAI (CKYCR FI Code), and a commercial AML/PEP feed.
-Live V-CIP Video/Liveness Engine: Integrate a WebRTC + liveness/face-matching provider for VcipSession.
-Retrain Fraud ML Model on Real Transactions: Replace the synthetic PaySim dataset (paysim_synthetic_n20000_seed42) with real anonymized partner transactions.
-AWS Deployment & External Sign-off: Apply infra/aws/ Terraform (ECS, RDS Multi-AZ, ElastiCache, S3 SSE-KMS, KMS, WAF) and complete external VAPT + legal/compliance review.
+    Deliverable: Production deployment with operational sign-off.
 
-Ran find emojis in main.py, console.py, and README.md
-Edited main.py
-Ran copy platform diagram and strip emojis from console.py
-Edited README.md
-Edited README.md
-Edited README.md
-Edited README.md
-Edited README.md
-Ran sync OpenAPI and run lint, mypy, and full pytest suite
+## **Implementation dependencies**
 
-Updated `README.md`, ReDoc/Swagger description, and `/console` (zero emojis), synced OpenAPI JSON, and running `flake8`, `mypy`, and `pytest tests -q`; waiting for completion.
+Some work can happen in parallel, but the recommended dependency order is:
 
-Everything is cleaned up, humanized, emoji-free, and verified (`148 passed, 12 warnings in 16.81s`, `flake8` 0 errors, `mypy` clean).
+```
+Phase 1: Repository Audit
+          |
+          v
+     +----+----+
+     |         |
+     v         v
+ Phase 2    Phase 3
+ Bank       Shop/GSTIN
+     |         |
+     +----+----+
+          |
+          v
+       Phase 4
+     Face/Liveness
+          |
+          v
+       Phase 5
+      DigiLocker
+          |
+          v
+       Phase 6
+   PAN + AML + Risk
+          |
+          v
+       Phase 7
+   Security Hardening
+          |
+          v
+       Phase 8
+  KYC Workflow Integration
+          |
+          v
+       Phase 9
+ Infrastructure Deployment
+          |
+          v
+       Phase 10
+ Testing and Production
+```
 
-### 1. What Was Cleaned Up & Updated
-* **ReDoc & Swagger ([main.py](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/services/api/src/main.py)):** Rewrote `app_description` into clean, standard, emoji-free engineering copy and synced [openapi.json](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/packages/frontend-integration-kit/openapi.json).
-* **4-Tab Developer Console ([console.py](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/services/api/src/api/v1/console.py)):** Removed all 32 emojis for a clean, standard enterprise UI.
-* **Platform Diagrams & Humanized [README.md](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/README.md):**
-  * Saved your platform diagram as [`feonkpay_platform_overview.jpg`](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/docs/images/feonkpay_platform_overview.jpg) alongside [`feonkpay_architecture.jpg`](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/docs/images/feonkpay_architecture.jpg) and [`kyc_retailer_flow.jpg`](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/docs/images/kyc_retailer_flow.jpg).
-  * Updated `README.md` with all live URLs, Sprint 6 MLOps (`feonk-mlflow`, `feonk-ml-trainer`, `feonk-cron`), `/model/promote`, `/model/rollback`, `assign`/`transition` case endpoints, and the `148 passed` baseline.
+## **Definition of completion**
 
----
+Do not consider a phase complete merely because its endpoints exist.
 
-### 2. Realistic Timeline: How Long Remaining Work Takes for Live Production
+| Area          | Completion requirement                                 |
+| ------------- | ------------------------------------------------------ |
+| Backend       | Functional endpoints and provider adapters             |
+| Database      | Migrations, constraints and persistence                |
+| Security      | Encryption, authorization and audit                    |
+| Testing       | Unit, integration and failure tests                    |
+| Providers     | Sandbox evidence and live credentials where applicable |
+| Operations    | Monitoring, retries and recovery                       |
+| Documentation | API contracts and deployment instructions              |
 
-Since the backend codebase, schema, tests, Docker Compose, and Terraform IaC are already built, what remains is mostly **infrastructure setup, vendor onboarding, and compliance sign-off**:
+## **Important implementation decisions**
 
-| Stage | Realistic Effort | What Happens |
-|---|---|---|
-| **1. Staging Docker + PostgreSQL 16 + Load Test** | **2–3 days** | Run `make up-full`, execute `alembic upgrade head` (`001`–`006`), wire PgBouncer, and run staged Locust/k6 load tests (`100 -> 10,000` users). |
-| **2. Commercial GSP & AML Keys (Cashfree / Surepass / AML)** | **1–2 weeks** | Sign vendor agreements, whitelist IPs, and switch `.env` from `sandbox` to `live`. |
-| **3. Government Onboarding (DigiLocker API Setu, UIDAI, CERSAI, ITD DSC)** | **4–8 weeks** *(external approval)* | Submit organization KYC, CERT-In audit, and partner bank/NBFC authorization; test in UAT before production keys are issued. |
-| **4. Real Transaction ML Retraining & V-CIP Video** | **1–2 weeks** | Collect labeled partner transactions to retrain `v2` via `retrain_and_promote.py` + integrate WebRTC V-CIP liveness. |
-| **5. AWS Provisioning & External VAPT** | **1–2 weeks** | Apply [`infra/aws/`](file:///Users/mustakimshaikh/Downloads/Ai-assiatant-KYC/infra/aws/main.tf) Terraform in `ap-south-1`, run external penetration test, and sign off. |
+1. Keep provider integrations behind independent adapters so providers can be changed without rewriting the KYC workflow.
+2. Never allow OCR, face matching or risk scoring alone to automatically approve an application.
+3. Never treat sandbox success as proof of production government verification.
+4. Keep external credentials and production onboarding separate from local development.
+5. Preserve the existing working functionality and tests while implementing missing modules.
 
-*In short: the engineering foundation is **ready today** for NestJS integration, internal demos, and staging; going live with regulated real-customer traffic mainly depends on **2–3 days of staging/load verification** plus **vendor/government onboarding timelines**.*
+**My recommendation:** Start with Phase 1 and proceed sequentially. Phase 2 and Phase 3 are the first actual feature-development priorities because bank verification and retailer shop/GSTIN verification are explicitly missing or incomplete in the supplied assessment.
+
+This gives us a clear implementation target: one complete, tested, auditable and deployable FeonkPay KYC/KYB platform—not just a collection of API endpoints.

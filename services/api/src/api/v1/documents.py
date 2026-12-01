@@ -17,6 +17,7 @@ from services.api.src.core.ocr_engine import ocr_engine
 from services.api.src.core.outbox import outbox
 from services.api.src.core.forensics import forensics_engine
 from services.api.src.core.security import encryptor
+from services.api.src.api.v1.applications import _append_audit_log
 
 router = APIRouter(prefix="/applications/{application_id}/documents", tags=["Document Pipeline"])
 
@@ -157,11 +158,11 @@ async def upload_real_document(
     # In sync_dev mode, execute OCR extraction inline so verification status updates immediately
     if settings.FEONK_EXECUTION_MODE == "sync_dev":
         ocr_res = ocr_engine.extract_from_bytes(document_type, content, filename=file.filename)
-        ocr_status = "completed"
+        ocr_status = "failed" if ocr_res.extraction_failed else "completed"
         ocr_model = ocr_res.model_version
         ocr_confidence = int(ocr_res.overall_confidence * 100)
-        ocr_data = {k: v.dict() for k, v in ocr_res.fields.items()}
-        ocr_data["_forensics"] = forensics.dict()
+        ocr_data = {k: v.model_dump() for k, v in ocr_res.fields.items()}
+        ocr_data["_forensics"] = forensics.model_dump()
 
     # Persist document metadata
     doc_entity = Document(
@@ -193,6 +194,22 @@ async def upload_real_document(
             "file_sha256": doc_entity.file_sha256,
             "storage_path": doc_entity.storage_path
         }
+    )
+
+    await _append_audit_log(
+        session=session,
+        tenant_id=claims.tenant_id,
+        event_type="DOCUMENT_UPLOAD_CONFIRMED",
+        event_data={
+            "action": "DOCUMENT_UPLOAD_CONFIRMED",
+            "application_id": application_id,
+            "document_id": doc_entity.id,
+            "document_type": doc_entity.document_type,
+            "file_sha256": doc_entity.file_sha256,
+            "ocr_status": doc_entity.ocr_status,
+        },
+        actor_id=claims.user_id,
+        actor_role=claims.role,
     )
 
     await session.commit()
@@ -325,6 +342,22 @@ async def confirm_document_upload(
             "file_sha256": doc_entity.file_sha256,
             "storage_path": doc_entity.storage_path
         }
+    )
+
+    await _append_audit_log(
+        session=session,
+        tenant_id=claims.tenant_id,
+        event_type="DOCUMENT_UPLOAD_CONFIRMED",
+        event_data={
+            "action": "DOCUMENT_UPLOAD_CONFIRMED",
+            "application_id": application_id,
+            "document_id": doc_entity.id,
+            "document_type": doc_entity.document_type,
+            "file_sha256": doc_entity.file_sha256,
+            "ocr_status": doc_entity.ocr_status,
+        },
+        actor_id=claims.user_id,
+        actor_role=claims.role,
     )
 
     await session.commit()

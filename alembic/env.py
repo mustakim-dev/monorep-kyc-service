@@ -17,7 +17,9 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 def run_migrations_offline() -> None:
-    url = settings.POSTGRES_URL
+    url = config.get_main_option("sqlalchemy.url") or settings.POSTGRES_URL
+    if "driver://user:pass@localhost/dbname" in url:
+        url = settings.POSTGRES_URL
     context.configure(
         url=url,
         target_metadata=target_metadata,
@@ -33,8 +35,12 @@ def do_run_migrations(connection: Connection) -> None:
         context.run_migrations()
 
 async def run_async_migrations() -> None:
-    configuration = config.get_section(config.config_ini_section)
-    configuration["sqlalchemy.url"] = settings.POSTGRES_URL
+    configuration = config.get_section(config.config_ini_section) or {}
+    configured_url = config.get_main_option("sqlalchemy.url")
+    if not configured_url or "driver://user:pass@localhost/dbname" in configured_url:
+        configuration["sqlalchemy.url"] = settings.POSTGRES_URL
+    else:
+        configuration["sqlalchemy.url"] = configured_url
     connectable = async_engine_from_config(
         configuration,
         prefix="sqlalchemy.",

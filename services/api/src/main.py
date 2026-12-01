@@ -42,6 +42,10 @@ async def lifespan(app: FastAPI):
                 }.items():
                     if col_name not in existing_cols:
                         await conn.execute(text(f"ALTER TABLE fraud_assessments ADD COLUMN {col_name} {col_type}"))
+                ca_res = await conn.execute(text("PRAGMA table_info(compliance_alerts)"))
+                ca_cols = {row[1] for row in ca_res.fetchall()}
+                if "assigned_to" not in ca_cols:
+                    await conn.execute(text("ALTER TABLE compliance_alerts ADD COLUMN assigned_to VARCHAR(64)"))
         logger.info("Database schema initialized successfully.")
     except Exception as e:
         logger.warning(f"Database auto-creation note (connects to external DB in full profile): {e}")
@@ -103,25 +107,22 @@ tags_metadata = [
 ]
 
 app_description = """
-# FEONK KYC & KYB — Enterprise Identity Verification Platform API
+# FeonkPay — KYC, KYB & Fraud Detection API
 
-FEONK KYC is a backend-only, multi-tenant Know Your Customer (KYC) and Know Your Business (KYB) verification platform built for fintechs, banks, and licensed compliance verifiers.
+Backend API for multi-tenant identity verification, business KYB, AML screening, configurable fraud rules, and real-time transaction risk scoring.
 
----
+### Core Capabilities
+- **Direct DigiLocker & Aadhaar Offline Flows:** OAuth 2.0 PKCE authorization, OTP verification, and RSA-2048 offline XML/QR adapters (sandbox/mock until live API Setu credentials are configured).
+- **Dual PAN Gateways:** Cashfree PAN Sync (REST) and Income Tax Department CPC 2.0 (Service ID 10001 SOAP) adapters.
+- **OCR & Document Forensics:** Tesseract 5.5 extraction with bounding-box cropping and binary/EXIF tampering checks.
+- **Field-Level Encryption:** AES-GCM-256 encryption at rest for restricted PII with multi-version key rotation (`key_id:v1`).
+- **Governance & Dual Control:** Maker-checker separation (`Submitter != Reviewer`), Four-Eyes dual approval on high-risk/PEP cases, and Redis-backed reviewer locks.
+- **Tamper-Evident Audit Chain:** HMAC-SHA256 hash-chained `audit_logs` with signed checkpoints.
+- **Hybrid ML Fraud & MLOps:** Scikit-Learn scoring (`POST /fraud/score`), configurable Velocity/Geo/Device rules, auto-flagged compliance alerts, and MLflow/Cron weekly retraining.
 
-### Key Capabilities & Architectural Guarantees:
-- **🏛️ Direct Government DigiLocker (₹0.00 / call):** Direct MeitY / NeGD integration with citizen OTP dispatched directly via UIDAI national telecom gateways (`VM-UIDAI`).
-- **💳 Dual PAN Verification Providers:** Real-time **Cashfree PAN Sync (REST API)** and official **Income Tax Department CPC 2.0 (Service ID 10001 SOAP/XML)** with Class 3 DSC and WS-Security.
-- **👁️ AI OCR & Document Forensics:** Tesseract 5.5 LSTM scanning with auto-bounding box cropping, multi-PSM analysis, and binary forensic detection for Photoshop, Canva, GIMP, and aspect ratio tampering.
-- **🔒 AES-GCM-256 Field Encryption:** Full name, DOB, Tax ID, mobile phone number, and email address encrypted at rest with non-deterministic 96-bit IVs and versioned keys (`key_id:v1`).
-- **🛡️ Operational Governance & Dual Control:** Strict Maker-Checker separation of duties (`Submitter != Reviewer`), Four-Eyes dual approval for high-risk / PEP cases, and 15-minute exclusive reviewer locks.
-- **📜 Tamper-Evident Audit Hash Chain:** Cryptographic HMAC-SHA256 audit log chaining with signed checkpoints to prevent database-level tampering.
-
----
-
-### Interactive Developer Testing Console & Database Schema Docs
-- **Developer Console:** **[/console](/console)** or root **[/](/)** — Test the complete KYC & Fraud workflow visually.
-- **PostgreSQL Schema Reference:** **[/db-docs](/db-docs)** — ReDoc-style interactive 17-table Database Design & DDL reference.
+### Interactive Developer Tools
+- **4-Tab Developer Console:** [/console](/console) (also at [/](/))
+- **PostgreSQL Schema Reference:** [/db-docs](/db-docs) — 25-table interactive schema & DDL explorer
 """
 
 app = FastAPI(

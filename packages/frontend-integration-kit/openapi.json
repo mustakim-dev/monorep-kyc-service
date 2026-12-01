@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "FEONK KYC Backend",
-    "description": "\n# FEONK KYC & KYB \u2014 Enterprise Identity Verification Platform API\n\nFEONK KYC is a backend-only, multi-tenant Know Your Customer (KYC) and Know Your Business (KYB) verification platform built for fintechs, banks, and licensed compliance verifiers.\n\n---\n\n### Key Capabilities & Architectural Guarantees:\n- **\ud83c\udfdb\ufe0f Direct Government DigiLocker (\u20b90.00 / call):** Direct MeitY / NeGD integration with citizen OTP dispatched directly via UIDAI national telecom gateways (`VM-UIDAI`).\n- **\ud83d\udcb3 Dual PAN Verification Providers:** Real-time **Cashfree PAN Sync (REST API)** and official **Income Tax Department CPC 2.0 (Service ID 10001 SOAP/XML)** with Class 3 DSC and WS-Security.\n- **\ud83d\udc41\ufe0f AI OCR & Document Forensics:** Tesseract 5.5 LSTM scanning with auto-bounding box cropping, multi-PSM analysis, and binary forensic detection for Photoshop, Canva, GIMP, and aspect ratio tampering.\n- **\ud83d\udd12 AES-GCM-256 Field Encryption:** Full name, DOB, Tax ID, mobile phone number, and email address encrypted at rest with non-deterministic 96-bit IVs and versioned keys (`key_id:v1`).\n- **\ud83d\udee1\ufe0f Operational Governance & Dual Control:** Strict Maker-Checker separation of duties (`Submitter != Reviewer`), Four-Eyes dual approval for high-risk / PEP cases, and 15-minute exclusive reviewer locks.\n- **\ud83d\udcdc Tamper-Evident Audit Hash Chain:** Cryptographic HMAC-SHA256 audit log chaining with signed checkpoints to prevent database-level tampering.\n\n---\n\n### Interactive Developer Testing Console & Database Schema Docs\n- **Developer Console:** **[/console](/console)** or root **[/](/)** \u2014 Test the complete KYC & Fraud workflow visually.\n- **PostgreSQL Schema Reference:** **[/db-docs](/db-docs)** \u2014 ReDoc-style interactive 17-table Database Design & DDL reference.\n",
+    "description": "\n# FeonkPay \u2014 KYC, KYB & Fraud Detection API\n\nBackend API for multi-tenant identity verification, business KYB, AML screening, configurable fraud rules, and real-time transaction risk scoring.\n\n### Core Capabilities\n- **Direct DigiLocker & Aadhaar Offline Flows:** OAuth 2.0 PKCE authorization, OTP verification, and RSA-2048 offline XML/QR adapters (sandbox/mock until live API Setu credentials are configured).\n- **Dual PAN Gateways:** Cashfree PAN Sync (REST) and Income Tax Department CPC 2.0 (Service ID 10001 SOAP) adapters.\n- **OCR & Document Forensics:** Tesseract 5.5 extraction with bounding-box cropping and binary/EXIF tampering checks.\n- **Field-Level Encryption:** AES-GCM-256 encryption at rest for restricted PII with multi-version key rotation (`key_id:v1`).\n- **Governance & Dual Control:** Maker-checker separation (`Submitter != Reviewer`), Four-Eyes dual approval on high-risk/PEP cases, and Redis-backed reviewer locks.\n- **Tamper-Evident Audit Chain:** HMAC-SHA256 hash-chained `audit_logs` with signed checkpoints.\n- **Hybrid ML Fraud & MLOps:** Scikit-Learn scoring (`POST /fraud/score`), configurable Velocity/Geo/Device rules, auto-flagged compliance alerts, and MLflow/Cron weekly retraining.\n\n### Interactive Developer Tools\n- **4-Tab Developer Console:** [/console](/console) (also at [/](/))\n- **PostgreSQL Schema Reference:** [/db-docs](/db-docs) \u2014 25-table interactive schema & DDL explorer\n",
     "version": "2.0.0"
   },
   "paths": {
@@ -1042,6 +1042,615 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/fraud/webhooks": {
+      "post": {
+        "tags": [
+          "AI Transaction Fraud Detection"
+        ],
+        "summary": "Register Compliance Webhook Endpoint",
+        "operationId": "register_compliance_webhook_fraud_webhooks_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "AI Transaction Fraud Detection"
+        ],
+        "summary": "List Compliance Webhook Endpoints",
+        "operationId": "list_compliance_webhooks_fraud_webhooks_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/fraud/webhooks/deliveries": {
+      "get": {
+        "tags": [
+          "AI Transaction Fraud Detection"
+        ],
+        "summary": "List Compliance Webhook Deliveries",
+        "operationId": "list_compliance_webhook_deliveries_fraud_webhooks_deliveries_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/fraud/alerts/{alert_id}/assign": {
+      "post": {
+        "tags": [
+          "AI Transaction Fraud Detection"
+        ],
+        "summary": "Assign Compliance Case",
+        "operationId": "assign_compliance_alert_fraud_alerts__alert_id__assign_post",
+        "parameters": [
+          {
+            "name": "alert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Alert Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertAssignRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/fraud/alerts/{alert_id}/transition": {
+      "post": {
+        "tags": [
+          "AI Transaction Fraud Detection"
+        ],
+        "summary": "Transition Compliance Case Status",
+        "operationId": "transition_compliance_alert_fraud_alerts__alert_id__transition_post",
+        "parameters": [
+          {
+            "name": "alert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Alert Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertTransitionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/fraud/model/promote": {
+      "post": {
+        "tags": [
+          "AI Transaction Fraud Detection"
+        ],
+        "summary": "Promote Validated Fraud Model Version",
+        "operationId": "promote_fraud_model_fraud_model_promote_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelPromoteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/fraud/model/rollback": {
+      "post": {
+        "tags": [
+          "AI Transaction Fraud Detection"
+        ],
+        "summary": "Roll Back Fraud Model Version",
+        "operationId": "rollback_fraud_model_fraud_model_rollback_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4380,6 +4989,615 @@
         }
       }
     },
+    "/api/v1/fraud/webhooks": {
+      "post": {
+        "tags": [
+          "AI Transaction Fraud Detection"
+        ],
+        "summary": "Register Compliance Webhook Endpoint",
+        "operationId": "register_compliance_webhook_api_v1_fraud_webhooks_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "AI Transaction Fraud Detection"
+        ],
+        "summary": "List Compliance Webhook Endpoints",
+        "operationId": "list_compliance_webhooks_api_v1_fraud_webhooks_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/fraud/webhooks/deliveries": {
+      "get": {
+        "tags": [
+          "AI Transaction Fraud Detection"
+        ],
+        "summary": "List Compliance Webhook Deliveries",
+        "operationId": "list_compliance_webhook_deliveries_api_v1_fraud_webhooks_deliveries_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/fraud/alerts/{alert_id}/assign": {
+      "post": {
+        "tags": [
+          "AI Transaction Fraud Detection"
+        ],
+        "summary": "Assign Compliance Case",
+        "operationId": "assign_compliance_alert_api_v1_fraud_alerts__alert_id__assign_post",
+        "parameters": [
+          {
+            "name": "alert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Alert Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertAssignRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/fraud/alerts/{alert_id}/transition": {
+      "post": {
+        "tags": [
+          "AI Transaction Fraud Detection"
+        ],
+        "summary": "Transition Compliance Case Status",
+        "operationId": "transition_compliance_alert_api_v1_fraud_alerts__alert_id__transition_post",
+        "parameters": [
+          {
+            "name": "alert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Alert Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertTransitionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/fraud/model/promote": {
+      "post": {
+        "tags": [
+          "AI Transaction Fraud Detection"
+        ],
+        "summary": "Promote Validated Fraud Model Version",
+        "operationId": "promote_fraud_model_api_v1_fraud_model_promote_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelPromoteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/fraud/model/rollback": {
+      "post": {
+        "tags": [
+          "AI Transaction Fraud Detection"
+        ],
+        "summary": "Roll Back Fraud Model Version",
+        "operationId": "rollback_fraud_model_api_v1_fraud_model_rollback_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/kyc/{application_id}/business/profile": {
       "post": {
         "tags": [
@@ -6376,6 +7594,42 @@
         ],
         "title": "AddressType"
       },
+      "AlertAssignRequest": {
+        "properties": {
+          "officer_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Officer Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "officer_id"
+        ],
+        "title": "AlertAssignRequest"
+      },
+      "AlertTransitionRequest": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "pattern": "^(UNDER_INVESTIGATION|ESCALATED|RESOLVED|FALSE_POSITIVE)$",
+            "title": "Status"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 5,
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "notes"
+        ],
+        "title": "AlertTransitionRequest"
+      },
       "ApplicationOutcomeResponse": {
         "properties": {
           "application_id": {
@@ -7791,8 +9045,30 @@
             "title": "Fraud Score",
             "description": "Estimated probability of fraud [0.0, 1.0]"
           },
+          "fraud_probability": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Fraud Probability",
+            "description": "Alias of fraud_score for Sprint 3 contract",
+            "default": 0.0
+          },
+          "risk_score": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Risk Score",
+            "description": "Integer risk score 0-100",
+            "default": 0
+          },
           "risk_level": {
             "$ref": "#/components/schemas/RiskLevel"
+          },
+          "prediction": {
+            "type": "string",
+            "title": "Prediction",
+            "description": "FRAUDULENT | LEGITIMATE",
+            "default": "LEGITIMATE"
           },
           "model_version": {
             "type": "string",
@@ -8010,6 +9286,21 @@
           "reason"
         ],
         "title": "MatchResolutionRequest"
+      },
+      "ModelPromoteRequest": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "title": "ModelPromoteRequest"
       },
       "NoticeSendRequest": {
         "properties": {
@@ -8978,6 +10269,35 @@
           "otp"
         ],
         "title": "VerifyOTPPayload"
+      },
+      "WebhookCreateRequest": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 8,
+            "title": "Url"
+          },
+          "event_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Event Types"
+          },
+          "signing_secret": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 12,
+            "title": "Signing Secret"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "signing_secret"
+        ],
+        "title": "WebhookCreateRequest"
       }
     }
   },

@@ -51,7 +51,10 @@ class FraudScoreRequest(BaseModel):
 class FraudScoreResponse(BaseModel):
     transaction_id: str
     fraud_score: float = Field(..., ge=0.0, le=1.0, description="Estimated probability of fraud [0.0, 1.0]")
+    fraud_probability: float = Field(0.0, ge=0.0, le=1.0, description="Alias of fraud_score for Sprint 3 contract")
+    risk_score: int = Field(0, ge=0, le=100, description="Integer risk score 0-100")
     risk_level: RiskLevel
+    prediction: str = Field("LEGITIMATE", description="FRAUDULENT | LEGITIMATE")
     model_version: str
     assessment_id: Optional[str] = None
     risk_factors: List[str] = Field(default_factory=list)

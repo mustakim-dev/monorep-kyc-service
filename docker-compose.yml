@@ -249,9 +249,62 @@ services:
     ports:
       - "3310:3310"
 
+  # ----------------------------------------------------------------------
+  # Sprint 6 MLOps: MLflow Tracking Server, ML Trainer & Weekly Cron
+  # ----------------------------------------------------------------------
+  feonk-mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.17.2
+    container_name: feonk-mlflow
+    profiles: ["full", "mlops"]
+    ports:
+      - "5000:5000"
+    command: >
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri sqlite:///mlflow/mlflow.db
+      --default-artifact-root /mlflow/artifacts
+    volumes:
+      - mlflow-data:/mlflow
+
+  feonk-ml-trainer:
+    build:
+      context: .
+      dockerfile: services/workers/Dockerfile
+    container_name: feonk-ml-trainer
+    profiles: ["mlops"]
+    command: ["python", "-m", "ml.training.retrain_and_promote"]
+    environment:
+      MLFLOW_TRACKING_URI: http://feonk-mlflow:5000
+      FRAUD_ARTIFACT_DIR: /app/ml/artifacts
+    volumes:
+      - ./ml/artifacts:/app/ml/artifacts
+    depends_on:
+      - feonk-mlflow
+
+  feonk-cron:
+    build:
+      context: .
+      dockerfile: services/workers/Dockerfile
+    container_name: feonk-cron
+    profiles: ["full", "mlops"]
+    command:
+      - /bin/sh
+      - -c
+      - |
+        echo "0 2 * * 0 /app/scripts/run_retraining.sh" | crontab - && crond -f -l 2
+    environment:
+      MLFLOW_TRACKING_URI: http://feonk-mlflow:5000
+      FRAUD_ARTIFACT_DIR: /app/ml/artifacts
+    volumes:
+      - ./ml/artifacts:/app/ml/artifacts
+    depends_on:
+      - feonk-mlflow
+
 volumes:
   postgres-data:
   minio-data:
   prometheus-data:
   grafana-data:
   loki-data:
+  mlflow-data:

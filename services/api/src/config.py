@@ -94,6 +94,15 @@ class Settings(BaseSettings):
     AML_PROVIDER_MODE: str = "sandbox" # "sandbox" | "live"
     AML_PROVIDER_API_KEY: Optional[str] = None
 
+    # Compliance SMTP Email Alerts & MLflow Tracking
+    SMTP_ENABLED: bool = False
+    SMTP_HOST: str = "localhost"
+    SMTP_PORT: int = 587
+    SMTP_USER: Optional[str] = None
+    SMTP_PASSWORD: Optional[str] = None
+    COMPLIANCE_ALERT_EMAIL: Optional[str] = None
+    MLFLOW_TRACKING_URI: Optional[str] = None
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="allow"

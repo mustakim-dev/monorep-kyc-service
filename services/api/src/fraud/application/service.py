@@ -206,6 +206,23 @@ class FraudPredictionService:
                         },
                     )
                     await self.repository.session.commit()
+                    try:
+                        from services.api.src.core.notification_dispatcher import dispatch_compliance_webhooks
+                        await dispatch_compliance_webhooks(
+                            session=self.repository.session,
+                            tenant_id=tenant_id,
+                            event_type="fraud.high_risk.flagged",
+                            payload={
+                                "alert_id": alert.id,
+                                "assessment_id": assessment_id,
+                                "transaction_id": request.transaction_id,
+                                "severity": severity,
+                                "fraud_score": fraud_prob_rounded,
+                                "triggered_rules": triggered_rules,
+                            },
+                        )
+                    except Exception as wh_exc:
+                        logger.warning(f"Non-fatal webhook dispatch note: {wh_exc}")
                     compliance_alert_id = alert.id
                     compliance_notified = True
             except Exception as e:
@@ -225,7 +242,10 @@ class FraudPredictionService:
         return FraudScoreResponse(
             transaction_id=request.transaction_id,
             fraud_score=fraud_prob_rounded,
+            fraud_probability=fraud_prob_rounded,
+            risk_score=int(round(fraud_prob_rounded * 100)),
             risk_level=risk_level,
+            prediction="FRAUDULENT" if risk_level == RiskLevel.HIGH else "LEGITIMATE",
             model_version=ver,
             assessment_id=assessment_id,
             risk_factors=risk_factors,

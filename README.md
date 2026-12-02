@@ -3,7 +3,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688.svg)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/Docker-Lite%20%7C%20Full-2496ED.svg)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/tests-149%20passing-brightgreen.svg)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-157%20passing-brightgreen.svg)](#testing--quality)
 
 FeonkPay's identity and risk backend handles **Retailer Registration KYC**, **Business KYB**, **AML/PEP Screening**, and **Real-Time Transaction Fraud Scoring** (`POST /fraud/score`). It is built with FastAPI, SQLAlchemy, PostgreSQL (with SQLite fallback for local dev), Redis, S3/MinIO, Scikit-Learn, and optional Kafka workers.
 
@@ -105,7 +105,7 @@ All protected endpoints use `X-Tenant-ID` plus either `Authorization: Bearer <JW
 
 | Area | Key Endpoints |
 |---|---|
-| **Retailer KYC & NestJS Integration** | `POST /api/v1/applications` (saves unfinished data in `DRAFT`/pending with AES-256-GCM PII), `GET /api/v1/applications/{id}`, `PATCH /api/v1/applications/{id}`, `POST /api/v1/applications/{id}/submit`, `GET /api/v1/applications/{id}/tracking` (step-level status, `failed_step`, `failure_reason`, `next_pending_step`, encryption/hash metadata), `POST /api/v1/applications/{id}/finalize` (auto-completes `APPROVED` or `REJECTED`/`REQUIRES_INFO` on failure), `GET /api/v1/applications/{id}/audit-trail` (HMAC-SHA256 hash chain), `GET /api/v1/applications/{id}/outcome` (`APPROVED \| REJECTED \| NEEDS_CORRECTION \| PENDING_REVIEW`), `GET /api/v1/applications/{id}/pii` |
+| **Retailer KYC & NestJS Integration** | `POST /api/v1/applications` (saves unfinished data in `DRAFT`/pending with AES-256-GCM PII), `GET /api/v1/applications/{id}`, `PATCH /api/v1/applications/{id}`, `POST /api/v1/applications/{id}/submit`, `GET /api/v1/applications/{id}/tracking` (`failed_step`, `failed_document_id`, `failure_reason`, `redirect_step`), `POST /api/v1/applications/{id}/finalize` (`APPROVED` / `REJECTED` / `REQUIRES_INFO`), `GET /api/v1/applications/{id}/audit-trail` (HMAC-SHA256), `GET /api/v1/applications/{id}/report.pdf` (Case Compliance PDF), `GET /api/v1/applications/{id}/outcome`, `GET /api/v1/applications/{id}/pii` |
 | **Documents, OCR & Forensics** | `POST /api/v1/applications/{id}/documents/upload`, `POST .../presign-upload`, `POST .../confirm`, `GET .../download-url`, `POST /api/v1/ocr/scan` |
 | **Verifications & DigiLocker** | `POST /api/v1/applications/{id}/verifications`, `GET /api/v1/digilocker/authorize`, `GET /api/v1/digilocker/callback`, `POST /api/v1/digilocker/request-otp`, `POST /api/v1/digilocker/verify-otp` |
 | **Reviews & Governance** | `POST /api/v1/applications/{id}/decisions` (`APPROVE`, `REJECT`, `REQUEST_MORE_INFO`, `ESCALATE`, `SEND_TO_SENIOR`), `POST /api/v1/applications/{id}/lock`, `DELETE .../lock`, `GET /api/v1/applications/queue/health` |
@@ -152,7 +152,7 @@ Full ER diagram and retention rules live in [POSTGRES_DB_DESIGN.md](docs/POSTGRE
 ## Testing & Quality
 
 ```bash
-# Run full test suite (149 tests)
+# Run full test suite (157 tests)
 python3 -m pytest tests -q
 
 # Run static checks (same as GitHub Actions CI)

@@ -333,6 +333,7 @@ CONSOLE_HTML = """<!DOCTYPE html>
  <div class="btn-group" style="margin-top:0; margin-bottom: 10px;">
  <button class="secondary" onclick="fetchTracking()">Check Step Diagnostics</button>
  <button onclick="fetchAuditTrail()" style="background:#0f172a;">View HMAC-SHA256 Audit Chain</button>
+ <button onclick="viewCasePdf()" style="background:#7c3aed;">View Case PDF</button>
  </div>
  <div id="trackingAlert" class="alert"></div>
  <label>Step Diagnostics &amp; AES-256-GCM / HMAC-SHA256 Hash Chain:</label>
@@ -1051,11 +1052,12 @@ async function fetchTracking() {
  updateBadge(data.current_status);
  document.getElementById('auditChainJson').innerText = JSON.stringify(data, null, 2);
  if (data.failed_step) {
- showAlert('trackingAlert', `Failed at <strong>${data.failed_step}</strong>: ${data.failure_reason}`, 'error');
+ const docInfo = data.failed_document_type ? ` on <strong>${data.failed_document_type}</strong> (<code>${data.failed_document_id || 'N/A'}</code>)` : '';
+ showAlert('trackingAlert', `Failed at <strong>${data.failed_step}</strong>${docInfo}: ${data.failure_reason}<br>• Redirect Step: <code>${data.redirect_step || data.failed_step}</code>`, 'error');
  } else if (data.overall_state === 'COMPLETED') {
  showAlert('trackingAlert', 'All KYC verification steps COMPLETED (APPROVED).', 'success');
  } else {
- showAlert('trackingAlert', `Status: <strong>${data.overall_state}</strong> | Next Pending Step: <code>${data.next_pending_step || 'none'}</code>`, 'warning');
+ showAlert('trackingAlert', `Status: <strong>${data.overall_state}</strong> | Redirect / Next Pending Step: <code>${data.redirect_step || data.next_pending_step || 'none'}</code>`, 'warning');
  }
  } catch (err) {
  showAlert('trackingAlert', 'Tracking Error: ' + err.message, 'error');
@@ -1098,6 +1100,23 @@ async function fetchAuditTrail() {
  showAlert('trackingAlert', `Loaded ${data.total_events} HMAC-SHA256 hash-chained audit events (${data.encryption_metadata.algorithm}, key ${data.encryption_metadata.key_version}).`, 'success');
  } catch (err) {
  showAlert('trackingAlert', 'Audit Trail Error: ' + err.message, 'error');
+ }
+}
+
+async function viewCasePdf() {
+ if (!currentAppId) return showAlert('trackingAlert', 'Create an application first!', 'error');
+ try {
+ const res = await fetch(`/api/v1/applications/${currentAppId}/report.pdf`, { headers: getHeaders() });
+ if (!res.ok) {
+ const errData = await res.json().catch(() => ({}));
+ throw new Error(errData.detail || 'Failed to generate Case PDF');
+ }
+ const blob = await res.blob();
+ const url = URL.createObjectURL(blob);
+ window.open(url, '_blank');
+ showAlert('trackingAlert', 'Case Compliance PDF generated and opened in a new tab.', 'success');
+ } catch (err) {
+ showAlert('trackingAlert', 'PDF Error: ' + err.message, 'error');
  }
 }
 

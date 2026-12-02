@@ -12,6 +12,7 @@ from services.api.src.core.metrics import metrics_registry
 from services.api.src.middleware.tenant import TenantIsolationMiddleware
 from services.api.src.middleware.idempotency import IdempotencyMiddleware
 from services.api.src.middleware.logging import LoggingMiddleware
+from services.api.src.middleware.rate_limit import RateLimitMiddleware
 from services.api.src.api.v1.router import api_router
 from services.api.src.api.v1.health import router as health_router
 from services.api.src.api.v1.console import router as console_router, CONSOLE_HTML
@@ -32,6 +33,8 @@ async def lifespan(app: FastAPI):
             await conn.run_sync(Base.metadata.create_all)
             if "sqlite" in settings.POSTGRES_URL:
                 from sqlalchemy import text
+                await conn.execute(text("PRAGMA journal_mode=WAL"))
+                await conn.execute(text("PRAGMA busy_timeout=30000"))
                 res = await conn.execute(text("PRAGMA table_info(fraud_assessments)"))
                 existing_cols = {row[1] for row in res.fetchall()}
                 for col_name, col_type in {
@@ -58,6 +61,13 @@ async def lifespan(app: FastAPI):
         logger.warning(f"Fraud ML model preload note: {e}")
 
     yield
+
+    # Graceful shutdown: drain DB connection pool cleanly
+    try:
+        await engine.dispose()
+        logger.info("Database connection pool disposed cleanly on shutdown.")
+    except Exception as e:
+        logger.warning(f"Shutdown cleanup warning: {e}")
 
 tags_metadata = [
     {
@@ -118,7 +128,8 @@ Backend API for multi-tenant identity verification, business KYB, AML screening,
 - **Step Diagnostics & Pending-to-Complete Workflow:** `GET /api/v1/applications/{id}/tracking` and `POST /api/v1/applications/{id}/finalize` persist unfinished applications as pending (`DRAFT`) and report exact `failed_step`, `failure_reason`, and `next_pending_step` before finalizing to `APPROVED` or `REJECTED`.
 - **Field-Level Encryption:** AES-GCM-256 encryption at rest for restricted PII with multi-version key rotation (`key_id:v1`).
 - **Governance & Dual Control:** Maker-checker separation (`Submitter != Reviewer`), 15-minute exclusive reviewer lock leases, Four-Eyes dual approval on high-risk/PEP cases, and 5 granular review actions.
-- **Tamper-Evident Audit Chain:** HMAC-SHA256 hash-chained `audit_logs` (`GET /api/v1/applications/{id}/audit-trail`) with signed checkpoints.
+- **Tamper-Evident Audit Chain & Case PDF:** HMAC-SHA256 hash-chained `audit_logs` (`GET /api/v1/applications/{id}/audit-trail`) and PMLA-compliant Case PDF report (`GET /api/v1/applications/{id}/report.pdf`).
+- **Production Hardening:** Sliding-window API rate limiting (`RateLimitMiddleware`), Redis-backed idempotency (`IDEMPOTENCY_TTL_SECONDS=86400`), outbound webhook SSRF IP guard, and tuned PostgreSQL connection pooling (`pool_timeout`, `pool_recycle`).
 - **Hybrid ML Fraud & MLOps:** Scikit-Learn scoring (`POST /fraud/score`), configurable Velocity/Geo/Device rules, auto-flagged compliance alerts, and MLflow/Cron weekly retraining.
 
 ### Interactive Developer Tools
@@ -182,7 +193,8 @@ app.add_middleware(
 
 # Custom Middlewares
 app.add_middleware(LoggingMiddleware)
-app.add_middleware(IdempotencyMiddleware)
+app.add_middleware(RateLimitMiddleware, requests_per_minute=settings.RATE_LIMIT_PER_MINUTE)
+app.add_middleware(IdempotencyMiddleware, ttl_seconds=settings.IDEMPOTENCY_TTL_SECONDS)
 app.add_middleware(TenantIsolationMiddleware)
 
 # Root health check, developer console, DB schema docs, and direct /fraud/score endpoint

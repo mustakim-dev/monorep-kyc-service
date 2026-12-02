@@ -15,6 +15,13 @@ class Settings(BaseSettings):
     
     # Database
     POSTGRES_URL: str = "postgresql+asyncpg://feonk_user:feonk_secret_pass@localhost:5432/feonk_kyc"
+    DB_POOL_TIMEOUT_SECONDS: int = 30
+    DB_POOL_RECYCLE_SECONDS: int = 1800
+
+    # Rate Limiting & Idempotency
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_PER_MINUTE: int = 300
+    IDEMPOTENCY_TTL_SECONDS: int = 86400
     
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"

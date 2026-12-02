@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import random
 from typing import List, Callable, Dict, Any, Optional
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,6 +33,12 @@ class OutboxRelayWorker:
         if topic not in self._handlers:
             self._handlers[topic] = []
         self._handlers[topic].append(handler)
+
+    @staticmethod
+    def compute_backoff_with_jitter(retry_count: int, base_seconds: float = 0.5, max_seconds: float = 30.0) -> float:
+        """Exponential backoff with full jitter to prevent thundering herd on retries."""
+        exp = min(max_seconds, base_seconds * (2 ** max(0, retry_count)))
+        return round(random.uniform(0.1, exp), 3)
 
     async def _publish_to_kafka(self, topic: str, message_id: str, payload: Dict[str, Any]) -> None:
         from aiokafka import AIOKafkaProducer

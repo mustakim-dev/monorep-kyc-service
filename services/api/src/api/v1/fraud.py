@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from services.api.src.core.database import get_db_session
 from services.api.src.core.auth import UserClaims, require_permission
 from services.api.src.core.security import encryptor
+from services.api.src.core.webhooks import validate_webhook_url
 from services.api.src.core.notification_dispatcher import dispatch_compliance_webhooks
 from services.api.src.models.entities import (
     FraudAssessment,
@@ -428,9 +429,13 @@ async def register_compliance_webhook(
     claims: UserClaims = Depends(require_permission("applications:decide")),
     session: AsyncSession = Depends(get_db_session),
 ):
+    try:
+        safe_url = validate_webhook_url(payload.url)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e))
     ep = WebhookEndpoint(
         tenant_id=claims.tenant_id,
-        url=payload.url.strip(),
+        url=safe_url,
         event_types=payload.event_types,
         encrypted_signing_secret=encryptor.encrypt(payload.signing_secret),
         is_active=True,

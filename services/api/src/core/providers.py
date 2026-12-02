@@ -1,4 +1,6 @@
+import asyncio
 import re
+import random
 import time
 import uuid
 import hashlib
@@ -67,11 +69,27 @@ class VerificationProvider:
     """
     Pluggable external verification provider base specification.
     """
+    _concurrency_semaphore = asyncio.Semaphore(25)
+
     def __init__(self, provider_id: str, mode: str = "mock"):
         self.provider_id = provider_id
         self.mode = mode
         self.circuit_breaker = CircuitBreaker()
         self._dedup_cache = {}
+
+    async def execute_with_resilience(self, fn, max_attempts: int = 3):
+        """Bounded concurrency + exponential backoff with jitter for external provider calls."""
+        async with self._concurrency_semaphore:
+            last_exc = None
+            for attempt in range(max_attempts):
+                try:
+                    return await fn()
+                except Exception as exc:
+                    last_exc = exc
+                    if attempt < max_attempts - 1:
+                        delay = min(5.0, (0.25 * (2 ** attempt)) + random.uniform(0.0, 0.25))
+                        await asyncio.sleep(delay)
+            raise last_exc
 
     def _generate_idempotency_hash(self, identity_data: Dict[str, Any]) -> str:
         canonical = "".join(f"{k}:{v}" for k, v in sorted(identity_data.items()) if v)

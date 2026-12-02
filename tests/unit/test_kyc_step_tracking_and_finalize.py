@@ -119,7 +119,15 @@ async def test_failed_tamper_step_reports_reason_and_rejects():
         track_res = await ac.get(f"/api/v1/applications/{app_id}/tracking", headers=headers)
         assert track_res.status_code == 200
         assert track_res.json()["failed_step"] == "document_forensics"
+        assert track_res.json()["failed_document_type"] == "PAN"
+        assert track_res.json()["failed_document_id"] is not None
+        assert track_res.json()["redirect_step"] == "document_forensics"
         assert "Photoshop" in track_res.json()["failure_reason"]
+
+        pdf_res = await ac.get(f"/api/v1/applications/{app_id}/report.pdf", headers=headers)
+        assert pdf_res.status_code == 200
+        assert pdf_res.headers["content-type"] == "application/pdf"
+        assert pdf_res.content.startswith(b"%PDF-")
 
         fin_res = await ac.post(f"/api/v1/applications/{app_id}/finalize", headers=headers)
         assert fin_res.status_code == 200
@@ -136,6 +144,7 @@ async def test_console_serves_step_diagnostics_and_audit_controls():
         assert "finalizeKyc()" in res.text
         assert "fetchTracking()" in res.text
         assert "fetchAuditTrail()" in res.text
+        assert "viewCasePdf()" in res.text
 
         for doc_path in ("/docs", "/redoc", "/openapi.json", "/db-docs"):
             doc_res = await ac.get(doc_path)
@@ -145,3 +154,36 @@ async def test_console_serves_step_diagnostics_and_audit_controls():
         assert "/api/v1/applications/{application_id}/finalize" in openapi_paths
         assert "/api/v1/applications/{application_id}/audit-trail" in openapi_paths
         assert "/api/v1/applications/{application_id}/tracking" in openapi_paths
+        assert "/api/v1/applications/{application_id}/report.pdf" in openapi_paths
+
+
+@pytest.mark.asyncio
+async def test_rate_limiting_and_webhook_ssrf_guard():
+    decider_tok = auth_service.create_jwt_token("decider-ssrf-1", "tenant_ssrf", "REVIEWER")
+    headers = {
+        "X-Tenant-ID": "tenant_ssrf",
+        "Authorization": f"Bearer {decider_tok}",
+    }
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        # 1. SSRF URLs must be rejected with 422
+        for bad_url in (
+            "http://127.0.0.1:8000/hook",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://localhost:9000/hook",
+        ):
+            r_bad = await ac.post(
+                "/api/v1/fraud/webhooks",
+                json={"url": bad_url, "event_types": ["ALERT_CREATED"], "signing_secret": "s3cr3t_key_123456"},
+                headers=headers,
+            )
+            assert r_bad.status_code == 422
+
+        # 2. Rate limiter returns 429 when limit exceeded
+        rl_tok = auth_service.create_jwt_token("rl-user-1", "tenant_rl_test", "REVIEWER")
+        rl_headers = {"X-Tenant-ID": "tenant_rl_test", "Authorization": f"Bearer {rl_tok}", "X-Test-Rate-Limit": "1"}
+        r1 = await ac.get("/api/v1/fraud/webhooks", headers=rl_headers)
+        assert r1.status_code == 200
+        r2 = await ac.get("/api/v1/fraud/webhooks", headers=rl_headers)
+        assert r2.status_code == 429
+        assert r2.headers.get("Retry-After") == "60"

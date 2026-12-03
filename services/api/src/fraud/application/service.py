@@ -27,6 +27,16 @@ class FraudPredictionService:
     Coordinates feature extraction, ML inference, probability validation,
     configurable risk threshold mapping, explainability, and persistence.
     """
+    _inference_semaphore = asyncio.Semaphore(50)
+    _shadow_semaphore = asyncio.Semaphore(10)
+    MAX_SHADOW_IN_FLIGHT = 64
+    shadow_stats = {
+        "in_flight": 0,
+        "completed": 0,
+        "dropped": 0,
+        "failed": 0,
+        "agreement_count": 0,
+    }
     def __init__(
         self,
         registry: Optional[FraudModelRegistry] = None,
@@ -42,6 +52,41 @@ class FraudPredictionService:
         self.high_threshold = (
             high_threshold if high_threshold is not None else settings.FRAUD_THRESHOLD_HIGH
         )
+
+    async def _run_shadow_inference(
+        self,
+        shadow_ver: str,
+        X,
+        champion_risk_level: RiskLevel,
+        tenant_id: str,
+    ) -> None:
+        """Execute shadow scoring under bounded concurrency without blocking champion response."""
+        t0 = time.perf_counter()
+        try:
+            async with self._shadow_semaphore:
+                shadow_model = self.registry.get_model(shadow_ver)
+                shadow_probs = await asyncio.to_thread(shadow_model.predict_proba, X)
+                shadow_prob = round(float(shadow_probs[0, 1]), 4)
+                shadow_risk = self.classify_risk(shadow_prob)
+                agreed = shadow_risk == champion_risk_level
+                FraudPredictionService.shadow_stats["completed"] += 1
+                if agreed:
+                    FraudPredictionService.shadow_stats["agreement_count"] += 1
+                logger.info(
+                    "[Shadow Inference] shadow_ver=%s agreed=%s latency_ms=%.2f queue_depth=%d",
+                    shadow_ver,
+                    agreed,
+                    (time.perf_counter() - t0) * 1000.0,
+                    FraudPredictionService.shadow_stats["in_flight"],
+                    extra={"tenant_id": tenant_id},
+                )
+        except Exception as shadow_exc:
+            FraudPredictionService.shadow_stats["failed"] += 1
+            logger.warning(f"[Shadow Inference] Non-fatal shadow error: {shadow_exc}")
+        finally:
+            FraudPredictionService.shadow_stats["in_flight"] = max(
+                0, FraudPredictionService.shadow_stats["in_flight"] - 1
+            )
 
     def classify_risk(self, score: float) -> RiskLevel:
         if score >= self.high_threshold:
@@ -104,9 +149,10 @@ class FraudPredictionService:
             logger.error(f"Fraud model initialization failure: {e}", extra={"tenant_id": tenant_id})
             raise
 
-        # 3. Execute non-blocking async prediction and validate probability bounds
+        # 3. Execute bounded non-blocking async prediction and validate probability bounds
         try:
-            probs = await asyncio.to_thread(model.predict_proba, X)
+            async with self._inference_semaphore:
+                probs = await asyncio.to_thread(model.predict_proba, X)
             fraud_prob = float(probs[0, 1])
         except Exception as e:
             logger.error(f"Model inference failure: {e}", extra={"tenant_id": tenant_id})
@@ -117,6 +163,22 @@ class FraudPredictionService:
 
         fraud_prob_rounded = round(fraud_prob, 4)
         risk_level = self.classify_risk(fraud_prob_rounded)
+
+        # Optional non-blocking background shadow inference (never blocks champion latency or logs raw PII/scores)
+        shadow_ver = getattr(self.registry, "shadow_version", None)
+        if shadow_ver and shadow_ver != ver:
+            if FraudPredictionService.shadow_stats["in_flight"] >= self.MAX_SHADOW_IN_FLIGHT:
+                FraudPredictionService.shadow_stats["dropped"] += 1
+            else:
+                FraudPredictionService.shadow_stats["in_flight"] += 1
+                asyncio.create_task(
+                    self._run_shadow_inference(
+                        shadow_ver=shadow_ver,
+                        X=X,
+                        champion_risk_level=risk_level,
+                        tenant_id=tenant_id,
+                    )
+                )
         risk_factors = self.explain_risk_factors(feature_dict, fraud_prob_rounded)
         latency_ms = round((time.perf_counter() - start_t) * 1000.0, 3)
         assessment_id = str(uuid.uuid4())

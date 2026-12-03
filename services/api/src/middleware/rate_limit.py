@@ -81,6 +81,14 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 count = None
 
         if count is None:
+            if len(self._memory_windows) > 5000:
+                cutoff_prune = now - 60.0
+                stale_keys = [
+                    k for k, q in self._memory_windows.items()
+                    if not q or q[-1] < cutoff_prune
+                ]
+                for k in stale_keys:
+                    self._memory_windows.pop(k, None)
             dq = self._memory_windows[bucket_key]
             cutoff = now - 60.0
             while dq and dq[0] < cutoff:

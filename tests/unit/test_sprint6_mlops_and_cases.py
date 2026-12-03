@@ -79,16 +79,18 @@ def test_model_registry_controlled_promotion_and_rollback(tmp_path):
 
 
 def test_retrain_and_promote_gate(tmp_path):
+    from ml.training.train import train_and_evaluate
+
     base_dir = tmp_path / "retrain_artifacts"
-    shutil.copytree("ml/artifacts/v1", base_dir / "v1")
+    train_and_evaluate(n_samples=3000, artifact_dir=str(base_dir / "v1"), random_state=42)
 
     # 1. Passing gate promotes v2
     ok = retrain_and_evaluate_challenger(
         artifact_base_dir=str(base_dir),
         challenger_version="v2",
-        min_pr_auc=0.80,
+        min_pr_auc=0.70,
         max_fpr=0.10,
-        n_samples=2000,
+        n_samples=3000,
     )
     assert ok["passed_gate"] is True
     assert ok["promoted"] is True

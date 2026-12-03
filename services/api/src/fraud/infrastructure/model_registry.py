@@ -25,6 +25,7 @@ class FraudModelRegistry:
         self._loaded_models: Dict[str, Any] = {}
         self._metadata: Dict[str, Dict[str, Any]] = {}
         self._previous_version: Optional[str] = None
+        self.shadow_version: Optional[str] = None
         pointer_path = os.path.join(self.artifact_base_dir, "active_model.json")
         if os.path.exists(pointer_path):
             try:
@@ -33,6 +34,7 @@ class FraudModelRegistry:
                     if ptr.get("active_version"):
                         self.default_version = ptr["active_version"]
                     self._previous_version = ptr.get("previous_version")
+                    self.shadow_version = ptr.get("shadow_version")
             except Exception:
                 pass
 
@@ -121,9 +123,29 @@ class FraudModelRegistry:
             self.load_model(ver)
         return self._metadata[ver]
 
+    def set_shadow_model(self, version: Optional[str]) -> Dict[str, Any]:
+        """Configure or clear a shadow model version for parallel dark-launch evaluation."""
+        if version:
+            self.load_model(version)
+        self.shadow_version = version
+        os.makedirs(self.artifact_base_dir, exist_ok=True)
+        pointer_path = os.path.join(self.artifact_base_dir, "active_model.json")
+        with open(pointer_path, "w") as f:
+            json.dump(
+                {
+                    "active_version": self.default_version,
+                    "previous_version": self._previous_version,
+                    "shadow_version": self.shadow_version,
+                },
+                f,
+                indent=2,
+            )
+        return {"active_version": self.default_version, "shadow_version": self.shadow_version}
+
     def clear_cache(self) -> None:
         self._loaded_models.clear()
         self._metadata.clear()
+        self.shadow_version = None
 
 
 model_registry = FraudModelRegistry()

@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime, timezone
 from sqlalchemy import (
-    Column, String, Integer, Float, DateTime, Boolean, JSON, Enum, ForeignKey, UniqueConstraint, Index, Text
+    Column, String, Integer, Float, DateTime, Boolean, JSON, Enum, ForeignKey, UniqueConstraint, Index, Text, Numeric
 )
 from sqlalchemy.orm import relationship
 from services.api.src.core.database import Base
@@ -498,3 +498,211 @@ class ComplianceAlert(Base):
     __table_args__ = (
         Index("ix_compliance_alerts_tenant_status", "tenant_id", "status"),
     )
+
+
+class TransactionEvent(Base):
+    __tablename__ = "transaction_events"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    transaction_id = Column(String(128), nullable=False)
+    customer_ref = Column(String(128), nullable=True, index=True)
+    device_fingerprint = Column(String(128), nullable=True, index=True)
+    ip_address = Column(String(64), nullable=True)
+    amount = Column(Numeric(18, 4), nullable=False)
+    currency = Column(String(8), nullable=False, default="INR")
+    request_sha256 = Column(String(64), nullable=False)
+    status = Column(String(32), nullable=False, default="RECEIVED")
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "transaction_id", name="uq_tx_event_tenant_tx"),
+        Index("ix_tx_events_tenant_created", "tenant_id", "created_at"),
+    )
+
+
+class FraudIdempotencyRecord(Base):
+    __tablename__ = "fraud_idempotency_records"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    idempotency_key = Column(String(128), nullable=False)
+    request_sha256 = Column(String(64), nullable=False)
+    response_status = Column(Integer, nullable=False, default=200)
+    response_payload = Column(JSON, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "idempotency_key", name="uq_fraud_idemp_tenant_key"),
+    )
+
+
+class CustomerBehaviorProfile(Base):
+    __tablename__ = "customer_behavior_profiles"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    customer_ref = Column(String(128), nullable=False)
+    tx_count_5m = Column(Integer, nullable=False, default=0)
+    tx_count_1h = Column(Integer, nullable=False, default=0)
+    tx_count_24h = Column(Integer, nullable=False, default=0)
+    rolling_amount_24h = Column(Numeric(18, 4), nullable=False, default=0)
+    failed_attempts_24h = Column(Integer, nullable=False, default=0)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "customer_ref", name="uq_cust_profile_tenant_ref"),
+    )
+
+
+class DeviceProfile(Base):
+    __tablename__ = "device_profiles"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    device_fingerprint = Column(String(128), nullable=False)
+    tx_count_24h = Column(Integer, nullable=False, default=0)
+    distinct_customers_24h = Column(Integer, nullable=False, default=0)
+    is_blocked = Column(Boolean, nullable=False, default=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "device_fingerprint", name="uq_device_profile_tenant_fp"),
+    )
+
+
+class TransactionFeature(Base):
+    __tablename__ = "transaction_features"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    assessment_id = Column(String(36), ForeignKey("fraud_assessments.id", ondelete="CASCADE"), nullable=False, index=True)
+    transaction_id = Column(String(128), nullable=False, index=True)
+    feature_schema_version = Column(String(16), nullable=False, default="v1")
+    features_json = Column(JSON, nullable=False)
+    feature_source = Column(String(32), nullable=False, default="REQUEST_AND_PROFILE")
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class FraudDecisionReason(Base):
+    __tablename__ = "fraud_decision_reasons"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    assessment_id = Column(String(36), ForeignKey("fraud_assessments.id", ondelete="CASCADE"), nullable=False, index=True)
+    reason_type = Column(String(32), nullable=False) # ML_FACTOR | RULE_MATCH | POLICY_OVERRIDE
+    reason_code = Column(String(64), nullable=False)
+    description = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class FraudRuleVersion(Base):
+    __tablename__ = "fraud_rule_versions"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    rule_id = Column(String(36), ForeignKey("fraud_rules.id", ondelete="CASCADE"), nullable=False, index=True)
+    version = Column(Integer, nullable=False, default=1)
+    definition_json = Column(JSON, nullable=False)
+    created_by = Column(String(64), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class FraudPolicyVersion(Base):
+    __tablename__ = "fraud_policy_versions"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    policy_version = Column(String(32), nullable=False)
+    review_threshold = Column(Float, nullable=False, default=0.30)
+    decline_threshold = Column(Float, nullable=False, default=0.70)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "policy_version", name="uq_fraud_policy_tenant_ver"),
+    )
+
+
+class FraudCase(Base):
+    __tablename__ = "fraud_cases"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    assessment_id = Column(String(36), ForeignKey("fraud_assessments.id", ondelete="CASCADE"), nullable=False, index=True)
+    transaction_id = Column(String(128), nullable=False, index=True)
+    status = Column(String(32), nullable=False, default="OPEN") # OPEN | IN_REVIEW | ESCALATED | RESOLVED
+    assigned_to = Column(String(64), nullable=True)
+    analyst_notes = Column(Text, nullable=True)
+    resolution_outcome = Column(String(32), nullable=True) # CONFIRMED_FRAUD | FALSE_POSITIVE | INCONCLUSIVE
+    resolved_by = Column(String(64), nullable=True)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    __table_args__ = (
+        Index("ix_fraud_cases_tenant_status", "tenant_id", "status"),
+    )
+
+
+class FraudFeedback(Base):
+    __tablename__ = "fraud_feedback"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    assessment_id = Column(String(36), ForeignKey("fraud_assessments.id", ondelete="CASCADE"), nullable=False, index=True)
+    transaction_id = Column(String(128), nullable=False, index=True)
+    verified_label = Column(String(32), nullable=False) # CONFIRMED_FRAUD | CONFIRMED_LEGIT
+    label_source = Column(String(64), nullable=False, default="ANALYST_REVIEW")
+    labeled_by = Column(String(64), nullable=False)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class FraudModelDeployment(Base):
+    __tablename__ = "fraud_model_deployments"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    model_version = Column(String(32), nullable=False, unique=True)
+    algorithm = Column(String(64), nullable=False)
+    role = Column(String(32), nullable=False, default="CANDIDATE") # CHAMPION | SHADOW | CANDIDATE | RETIRED
+    artifact_sha256 = Column(String(64), nullable=False)
+    deployed_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class FraudModelEvaluation(Base):
+    __tablename__ = "fraud_model_evaluations"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    model_version = Column(String(32), nullable=False, index=True)
+    algorithm = Column(String(64), nullable=False)
+    precision = Column(Float, nullable=False)
+    recall = Column(Float, nullable=False)
+    pr_auc = Column(Float, nullable=False)
+    brier_score = Column(Float, nullable=True)
+    avg_latency_ms = Column(Float, nullable=False)
+    metrics_json = Column(JSON, nullable=True)
+    evaluated_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class FraudOutboxEvent(Base):
+    __tablename__ = "fraud_outbox_events"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    topic = Column(String(128), nullable=False)
+    payload = Column(JSON, nullable=False)
+    status = Column(String(32), nullable=False, default="pending_dispatch")
+    retry_count = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class FraudAuditLog(Base):
+    __tablename__ = "fraud_audit_logs"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    tenant_id = Column(String(64), nullable=False, index=True)
+    event_type = Column(String(64), nullable=False)
+    actor_id = Column(String(64), nullable=False)
+    event_data = Column(JSON, nullable=False)
+    event_hash = Column(String(64), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)

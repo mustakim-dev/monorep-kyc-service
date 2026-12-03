@@ -54,6 +54,8 @@ class FraudScoreResponse(BaseModel):
     fraud_probability: float = Field(0.0, ge=0.0, le=1.0, description="Alias of fraud_score for Sprint 3 contract")
     risk_score: int = Field(0, ge=0, le=100, description="Integer risk score 0-100")
     risk_level: RiskLevel
+    decision_outcome: str = Field("APPROVE", description="APPROVE | REVIEW | DECLINE")
+    policy_version: str = Field("default", description="Active tenant FraudPolicyVersion used for decisioning")
     prediction: str = Field("LEGITIMATE", description="FRAUDULENT | LEGITIMATE")
     model_version: str
     assessment_id: Optional[str] = None

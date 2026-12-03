@@ -13,7 +13,10 @@ async def test_fraud_score_high_risk_transaction_and_persistence():
     }
     payload = {
         "transaction_id": "TXN1001",
-        "amount": 15000,
+        "amount": 85000,
+        "avg_amount": 1500,
+        "account_age_days": 4,
+        "failed_attempts": 3,
         "transaction_hour": 2,
         "transaction_frequency": 8,
         "is_new_device": True,

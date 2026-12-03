@@ -369,6 +369,8 @@ CONSOLE_HTML = """<!DOCTYPE html>
  <button onclick="scoreFraudTxn()">Score Transaction (POST /fraud/score)</button>
  <button class="secondary" onclick="loadModelInfo()">Model Info</button>
  <button class="secondary" onclick="loadDriftMetrics()">Drift Metrics</button>
+ <button onclick="triggerAutoTrain()" style="background:#7c3aed;">Run Auto-Train</button>
+ <button class="secondary" onclick="loadAutoTrainStatus()">Auto-Train Status</button>
  </div>
  </div>
  <div class="card">
@@ -410,6 +412,19 @@ CONSOLE_HTML = """<!DOCTYPE html>
  <div id="rulesListContainer" style="font-size:13px;">Click "Refresh Rules" to load rules...</div>
  </div>
  </div>
+ <div class="card" style="margin-top:14px;">
+ <div class="card-title">
+ <span>Policy Versions (APPROVE / REVIEW / DECLINE Thresholds)</span>
+ <button class="secondary" onclick="loadFraudPolicies()" style="padding:6px 12px; font-size:12px;">Refresh Policies</button>
+ </div>
+ <div class="grid" style="grid-template-columns: 1fr 1fr 1fr auto; gap:10px; align-items:end; margin-bottom:10px;">
+ <div><label>Policy Version</label><input id="pVersion" value="pol-v1"></div>
+ <div><label>Review Threshold</label><input id="pReview" type="number" step="0.05" value="0.35"></div>
+ <div><label>Decline Threshold</label><input id="pDecline" type="number" step="0.05" value="0.70"></div>
+ <button onclick="createFraudPolicy()">Activate Policy</button>
+ </div>
+ <pre id="policiesListJson">Click "Refresh Policies" to inspect active tenant policy versions...</pre>
+ </div>
  </div>
 
  <!-- TAB 4: Auto-Flagged Compliance Alerts -->
@@ -420,6 +435,16 @@ CONSOLE_HTML = """<!DOCTYPE html>
  <button class="secondary" onclick="loadComplianceAlerts()" style="padding:6px 12px; font-size:12px;">Refresh Alerts</button>
  </div>
  <div id="alertsListContainer" style="font-size:13px;">Click "Refresh Alerts" to view auto-flagged high-risk transactions...</div>
+ </div>
+ <div class="card" style="margin-top:14px;">
+ <div class="card-title">
+ <span>Fraud Cases &amp; Service Readiness</span>
+ <div class="btn-group" style="margin:0;">
+ <button class="secondary" onclick="loadFraudCases()" style="padding:6px 12px; font-size:12px;">Refresh Fraud Cases</button>
+ <button onclick="checkFraudHealth()" style="padding:6px 12px; font-size:12px; background:#059669;">Check Fraud Health</button>
+ </div>
+ </div>
+ <pre id="fraudCasesJson" style="margin-top:10px;">Click "Refresh Fraud Cases" or "Check Fraud Health"...</pre>
  </div>
  </div>
 </div>
@@ -1189,8 +1214,59 @@ async function loadModelInfo() {
 }
 
 async function loadDriftMetrics() {
+ try {
  const res = await fetch('/api/v1/fraud/metrics/drift', { headers: getHeaders() });
  document.getElementById('fraudResultJson').innerText = JSON.stringify(await res.json(), null, 2);
+ } catch (err) {
+ document.getElementById('fraudResultJson').innerText = 'Error: ' + err.message;
+ }
+}
+
+async function triggerAutoTrain() {
+ try {
+ document.getElementById('fraudResultJson').innerText = 'Running chronological auto-training pipeline...';
+ const res = await fetch('/api/v1/fraud/model/auto-train', {
+ method: 'POST',
+ headers: getHeaders(),
+ body: JSON.stringify({ min_total_samples: 3000, n_synthetic_samples: 3000, auto_promote: true })
+ });
+ document.getElementById('fraudResultJson').innerText = JSON.stringify(await res.json(), null, 2);
+ } catch (err) {
+ document.getElementById('fraudResultJson').innerText = 'Auto-Train Error: ' + err.message;
+ }
+}
+
+async function loadAutoTrainStatus() {
+ try {
+ const res = await fetch('/api/v1/fraud/model/auto-train/status', { headers: getHeaders() });
+ document.getElementById('fraudResultJson').innerText = JSON.stringify(await res.json(), null, 2);
+ } catch (err) {
+ document.getElementById('fraudResultJson').innerText = 'Error: ' + err.message;
+ }
+}
+
+async function loadFraudPolicies() {
+ try {
+ const res = await fetch('/api/v1/fraud/policies', { headers: getHeaders() });
+ document.getElementById('policiesListJson').innerText = JSON.stringify(await res.json(), null, 2);
+ } catch (err) {
+ document.getElementById('policiesListJson').innerText = 'Error: ' + err.message;
+ }
+}
+
+async function createFraudPolicy() {
+ try {
+ const payload = {
+ policy_version: document.getElementById('pVersion').value,
+ review_threshold: parseFloat(document.getElementById('pReview').value),
+ decline_threshold: parseFloat(document.getElementById('pDecline').value),
+ is_active: true
+ };
+ const res = await fetch('/api/v1/fraud/policies', { method: 'POST', headers: getHeaders(), body: JSON.stringify(payload) });
+ document.getElementById('policiesListJson').innerText = JSON.stringify(await res.json(), null, 2);
+ } catch (err) {
+ document.getElementById('policiesListJson').innerText = 'Error: ' + err.message;
+ }
 }
 
 async function loadFraudRules() {
@@ -1251,6 +1327,29 @@ async function ackAlert(id) {
 async function resolveAlert(id) {
  await fetch(`/api/v1/fraud/alerts/${id}/resolve`, { method: 'POST', headers: getHeaders(), body: JSON.stringify({ resolution_notes: 'Reviewed and cleared/actioned by compliance team.' }) });
  await loadComplianceAlerts();
+}
+
+async function loadFraudCases() {
+ try {
+ const res = await fetch('/api/v1/fraud/cases', { headers: getHeaders() });
+ const data = await res.json();
+ document.getElementById('fraudCasesJson').innerText = JSON.stringify(data, null, 2);
+ } catch (err) {
+ document.getElementById('fraudCasesJson').innerText = 'Error: ' + err.message;
+ }
+}
+
+async function checkFraudHealth() {
+ try {
+ const [liveRes, readyRes] = await Promise.all([
+ fetch('/api/v1/fraud/health/live', { headers: getHeaders() }),
+ fetch('/api/v1/fraud/health/ready', { headers: getHeaders() })
+ ]);
+ const out = { live: await liveRes.json(), ready: await readyRes.json() };
+ document.getElementById('fraudCasesJson').innerText = JSON.stringify(out, null, 2);
+ } catch (err) {
+ document.getElementById('fraudCasesJson').innerText = 'Error: ' + err.message;
+ }
 }
 </script>
 

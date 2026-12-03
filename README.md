@@ -3,7 +3,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688.svg)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/Docker-Lite%20%7C%20Full-2496ED.svg)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/tests-157%20passing-brightgreen.svg)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-171%20passing-brightgreen.svg)](#testing--quality)
 
 FeonkPay's identity and risk backend handles **Retailer Registration KYC**, **Business KYB**, **AML/PEP Screening**, and **Real-Time Transaction Fraud Scoring** (`POST /fraud/score`). It is built with FastAPI, SQLAlchemy, PostgreSQL (with SQLite fallback for local dev), Redis, S3/MinIO, Scikit-Learn, and optional Kafka workers.
 
@@ -81,6 +81,12 @@ python3 -m uvicorn services.api.src.main:app --host 127.0.0.1 --port 8000 --relo
   ```bash
   make up-full
   ```
+* **Production Server & Migrations (PostgreSQL 16 + Multi-Worker):**
+  ```bash
+  export FEONK_ENV=production
+  alembic upgrade head
+  uvicorn services.api.src.main:app --host 0.0.0.0 --port 8000 --workers 4
+  ```
 * **ClamAV (`security` profile — ~1.5 GB RAM, optional):** `docker-compose --profile security up -d feonk-clamav`
 
 > **8 GB Mac / Low-Disk Tip:** `.dockerignore` keeps image builds small, and `docker-compose.yml` caps container RAM/JVM heaps. If you only need API + Console + `/db-docs`, use `make dev` or `make up-lite` and stop unused containers with `make down`. To reclaim Docker disk space, run `docker system prune -af`.
@@ -111,14 +117,14 @@ All protected endpoints use `X-Tenant-ID` plus either `Authorization: Bearer <JW
 | **Reviews & Governance** | `POST /api/v1/applications/{id}/decisions` (`APPROVE`, `REJECT`, `REQUEST_MORE_INFO`, `ESCALATE`, `SEND_TO_SENIOR`), `POST /api/v1/applications/{id}/lock`, `DELETE .../lock`, `GET /api/v1/applications/queue/health` |
 | **Business KYB & Individual RBI** | `POST /api/v1/kyb/{id}/entity`, `POST .../authorised-persons`, `POST .../beneficial-owners`, `POST .../ownership-links`, `GET .../bo-graph`, `POST /api/v1/kyc/{id}/business/verify-cin` (MCA CIN/LLPIN), `POST /api/v1/kyc/{id}/business/verify-udyam` (MSME Udyam), `POST /api/v1/kyc/{id}/individual/address`, `POST .../consents`, `POST .../verify/ckyc`, `POST .../verify/vcip/start`, `POST .../verify/face-liveness`, `POST .../verify/bank-account` (Penny-Drop & IFSC), `POST .../webhooks/bank-verification`, `POST .../verify/gstin`, `POST .../verify/shop-cpv` (Geo-Tagged Shop CPV) |
 | **AML & Periodic Reviews** | `POST /api/v1/kyc/{id}/screening`, `POST .../matches/{mid}/resolve`, `GET .../screening/export-str`, `POST /api/v1/kyc/{id}/periodic-review` |
-| **ML Fraud, Rules & Alerts** | `POST /fraud/score` (returns `fraud_probability`, `risk_score`, `risk_level`, `prediction`), `GET /api/v1/fraud/model/info`, `POST .../model/promote`, `POST .../model/rollback`, `GET /api/v1/fraud/assessments/{txn_id}`, `POST .../feedback`, `GET /api/v1/fraud/metrics/drift`, `GET/POST/PATCH /api/v1/fraud/rules`, `GET /api/v1/fraud/alerts`, `POST .../assign`, `POST .../transition`, `POST .../acknowledge`, `POST .../resolve`, `POST/GET /api/v1/fraud/webhooks` |
+| **ML Fraud, Rules & Alerts** | `POST /fraud/score` (DB `request_sha256` `409` idempotency, policy-driven `decision_outcome` `APPROVE`/`REVIEW`/`DECLINE`, non-blocking shadow scoring, `TransactionEvent`, `TransactionFeature`, `FraudDecisionReason`), `GET /api/v1/fraud/model/info`, `GET /api/v1/fraud/models`, `POST .../model/promote`, `POST .../model/rollback`, `POST .../model/shadow`, `POST/GET .../model/auto-train(/status)`, `GET /api/v1/fraud/assessments/{txn_id}`, `GET .../assessments/{id}/reasons`, `GET /api/v1/fraud/transactions/{txn_id}/assessments`, `POST .../feedback`, `GET /api/v1/fraud/feedback`, `GET /api/v1/fraud/metrics/drift`, `GET/POST/PATCH /api/v1/fraud/rules`, `GET .../rules/{id}/versions`, `GET/POST /api/v1/fraud/policies`, `GET/PATCH /api/v1/fraud/cases`, `POST .../cases/{id}/resolve`, `GET /api/v1/fraud/alerts`, `POST .../assign`, `POST .../transition`, `POST .../acknowledge`, `POST .../resolve`, `POST/GET /api/v1/fraud/webhooks`, `GET /api/v1/fraud/health/live`, `GET /api/v1/fraud/health/ready` |
 | **Global Jurisdiction Policies** | `GET /api/v1/policies`, `GET /api/v1/policies/{jurisdiction_code}` (`IN`, `US`, `GB`, `EU`, `SG`, `AE`) |
 
 ---
 
 ## PostgreSQL Database Schema Design (24 Tables)
 
-Full ER diagram and retention rules live in [POSTGRES_DB_DESIGN.md](docs/POSTGRES_DB_DESIGN.md), ORM models in [entities.py](services/api/src/models/entities.py), Alembic migrations in `alembic/versions/001`–`006`, and interactive DDL at **`http://127.0.0.1:8000/db-docs`**.
+Full ER diagram and retention rules live in [POSTGRES_DB_DESIGN.md](docs/POSTGRES_DB_DESIGN.md), ORM models in [entities.py](services/api/src/models/entities.py), Alembic migrations in `alembic/versions/001`–`007`, and interactive DDL at **`http://127.0.0.1:8000/db-docs`**.
 
 | Domain | Table Name | Key Fields |
 |---|---|---|
@@ -149,10 +155,26 @@ Full ER diagram and retention rules live in [POSTGRES_DB_DESIGN.md](docs/POSTGRE
 
 ---
 
+## ML Training, Auto-Train & Benchmarks
+
+```bash
+# Train & compare models (entity-disjoint temporal split + validation-only sigmoid calibration)
+python3 -m ml.training.train
+
+# Train using external IEEE-CIS dataset (download CSVs to ml/data/raw/ — gitignored)
+python3 -m ml.training.train --dataset-path ml/data/raw/train_transaction.csv --identity-path ml/data/raw/train_identity.csv --dataset-format ieee_cis
+
+# Run automated retraining pipeline (DB feedback + bootstrap + promotion gate / shadow staging)
+python3 -m ml.training.auto_train --n-samples 10000
+
+# Benchmark end-to-end API concurrency latency (p50 / p95 / p99 & throughput)
+python3 -m ml.evaluation.benchmark_api --requests 50 --concurrency 10
+```
+
 ## Testing & Quality
 
 ```bash
-# Run full test suite (157 tests)
+# Run full test suite (171 tests)
 python3 -m pytest tests -q
 
 # Run static checks (same as GitHub Actions CI)
@@ -162,7 +184,7 @@ python3 -m mypy services/api/src/fraud/application/rule_engine.py services/api/s
 
 ### What's Ready vs. What's Needed Before Live Production
 
-* **Ready in Code:** Multi-tenant isolation, DB-verified `api_keys`, AES-GCM-256 PII encryption with key rotation, HMAC-SHA256 audit chain, Maker-Checker & Four-Eyes approvals, `PATCH` correction + `GET /outcome` for NestJS, Tesseract OCR + forensics, Scikit-Learn `RandomForest` v1 (`/fraud/score`), configurable Velocity/Geo/Device rules, compliance auto-flagging, S3/MinIO backend, and AWS Terraform (`infra/aws/`).
+* **Ready in Code:** Multi-tenant isolation, DB-verified `api_keys`, AES-GCM-256 PII encryption with key rotation, HMAC-SHA256 audit chain, Maker-Checker & Four-Eyes approvals, `PATCH` correction + `GET /outcome` for NestJS, Tesseract OCR + forensics, calibrated `HistGradientBoosting` v1 (`/fraud/score`), versioned Velocity/Geo/Device rules & threshold policies, non-blocking shadow inference, automated retraining pipeline + IEEE-CIS adapter, compliance auto-flagging, S3/MinIO backend, and AWS Terraform (`infra/aws/`).
 * **Needed Before Live Launch:** Commercial/government onboarding & live credentials (Cashfree/Surepass/ITD DSC, DigiLocker API Setu, UIDAI AUA/OVSE, CERSAI FI Code, live AML feed), live WebRTC V-CIP liveness/face-matching, retraining the fraud model on real transaction data (currently synthetic PaySim), running `alembic upgrade head` on PostgreSQL 16 + AWS Terraform apply, and external VAPT/compliance sign-off.
 
 ---

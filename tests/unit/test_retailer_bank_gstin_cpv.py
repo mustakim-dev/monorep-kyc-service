@@ -211,3 +211,63 @@ async def test_face_liveness_and_bank_webhook():
             headers={**headers, "Content-Type": "application/json", "X-Feonk-Signature": "bad_sig"},
         )
         assert wh_bad.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_business_cin_udyam_and_standard_status_mapping():
+    token = auth_service.create_jwt_token("kyb-maker-1", "tenant_kyb_std", "API_CLIENT")
+    headers = {"X-Tenant-ID": "tenant_kyb_std", "Authorization": f"Bearer {token}"}
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        create_res = await ac.post(
+            "/api/v1/applications",
+            json={
+                "customer_type": "BUSINESS",
+                "full_name": "FEONK RETAILERS PVT LTD",
+                "dob": "2020-01-01",
+                "tax_id": "ABCDE1234F",
+            },
+            headers=headers,
+        )
+        assert create_res.status_code == 201
+        app_id = create_res.json()["id"]
+
+        # Standard status before document upload -> PENDING_DOCUMENTS
+        tr = await ac.get(f"/api/v1/applications/{app_id}/tracking", headers=headers)
+        assert tr.status_code == 200
+        assert tr.json()["standard_status"] == "PENDING_DOCUMENTS"
+
+        out = await ac.get(f"/api/v1/applications/{app_id}/outcome", headers=headers)
+        assert out.status_code == 200
+        assert out.json()["standard_status"] == "PENDING_DOCUMENTS"
+
+        # Create business profile & verify CIN + Udyam
+        prof_res = await ac.post(
+            f"/api/v1/kyc/{app_id}/business/profile",
+            json={
+                "legal_name": "FEONK RETAILERS PRIVATE LIMITED",
+                "constitution_type": "PRIVATE_LIMITED",
+                "cin_or_llpin": "U72900MH2020PTC123456",
+                "pan": "ABCDE1234F",
+                "registered_address": "101 MG Road, Mumbai 400001",
+                "nature_of_business": "Fintech Retail",
+            },
+            headers=headers,
+        )
+        assert prof_res.status_code == 201
+
+        cin_ok = await ac.post(
+            f"/api/v1/kyc/{app_id}/business/verify-cin",
+            json={"cin_or_llpin": "U72900MH2020PTC123456"},
+            headers=headers,
+        )
+        assert cin_ok.status_code == 200
+        assert cin_ok.json()["status"] == "SUCCESS"
+
+        udyam_ok = await ac.post(
+            f"/api/v1/kyc/{app_id}/business/verify-udyam",
+            json={"udyam_number": "UDYAM-MH-01-1234567"},
+            headers=headers,
+        )
+        assert udyam_ok.status_code == 200
+        assert udyam_ok.json()["status"] == "SUCCESS"

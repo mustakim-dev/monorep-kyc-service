@@ -6357,6 +6357,204 @@
         }
       }
     },
+    "/api/v1/kyc/{application_id}/business/verify-cin": {
+      "post": {
+        "tags": [
+          "Business KYB & Beneficial Ownership"
+        ],
+        "summary": "Verify Business Cin",
+        "description": "Verify company CIN / LLPIN against MCA registry adapter and log provenance.",
+        "operationId": "verify_business_cin_api_v1_kyc__application_id__business_verify_cin_post",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CinVerifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/kyc/{application_id}/business/verify-udyam": {
+      "post": {
+        "tags": [
+          "Business KYB & Beneficial Ownership"
+        ],
+        "summary": "Verify Business Udyam",
+        "description": "Verify MSME / Udyam registration number for proprietors and retail merchants.",
+        "operationId": "verify_business_udyam_api_v1_kyc__application_id__business_verify_udyam_post",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UdyamVerifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/kyc/{application_id}/individual/address": {
       "post": {
         "tags": [
@@ -8408,6 +8606,10 @@
             "type": "string",
             "title": "Outcome"
           },
+          "standard_status": {
+            "type": "string",
+            "title": "Standard Status"
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -8446,6 +8648,7 @@
         "required": [
           "application_id",
           "outcome",
+          "standard_status",
           "status",
           "version",
           "can_resubmit",
@@ -8950,6 +9153,34 @@
           "nature_of_business"
         ],
         "title": "BusinessProfileRequest"
+      },
+      "CinVerifyRequest": {
+        "properties": {
+          "cin_or_llpin": {
+            "type": "string",
+            "maxLength": 25,
+            "minLength": 7,
+            "title": "Cin Or Llpin"
+          },
+          "legal_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legal Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cin_or_llpin"
+        ],
+        "title": "CinVerifyRequest"
       },
       "CkycrRequest": {
         "properties": {
@@ -10856,6 +11087,34 @@
         },
         "type": "object",
         "title": "TriggerVerificationRequest"
+      },
+      "UdyamVerifyRequest": {
+        "properties": {
+          "udyam_number": {
+            "type": "string",
+            "maxLength": 25,
+            "minLength": 15,
+            "title": "Udyam Number"
+          },
+          "enterprise_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enterprise Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "udyam_number"
+        ],
+        "title": "UdyamVerifyRequest"
       },
       "UpdateApplicationRequest": {
         "properties": {

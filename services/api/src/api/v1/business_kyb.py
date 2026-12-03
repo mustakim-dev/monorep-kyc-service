@@ -13,7 +13,10 @@ from services.api.src.models.entities import (
     EntityAuthorisedPerson,
     BeneficialOwner,
     EntityOwnershipLink,
+    Verification,
 )
+from services.api.src.core.providers import provider_registry
+from services.api.src.api.v1.applications import _append_audit_log
 from services.api.src.kyb.enums import (
     EntityConstitution,
     ControlType,
@@ -286,3 +289,85 @@ async def check_document_purpose_eligibility(
         "purpose": payload.purpose.value,
         "message": reason,
     }
+
+
+class CinVerifyRequest(BaseModel):
+    cin_or_llpin: str = Field(..., min_length=7, max_length=25)
+    legal_name: Optional[str] = Field(None, min_length=2, max_length=200)
+
+
+class UdyamVerifyRequest(BaseModel):
+    udyam_number: str = Field(..., min_length=15, max_length=25)
+    enterprise_name: Optional[str] = Field(None, min_length=2, max_length=200)
+
+
+@router.post("/verify-cin", status_code=status.HTTP_200_OK)
+async def verify_business_cin(
+    application_id: str,
+    payload: CinVerifyRequest,
+    claims: UserClaims = Depends(require_permission("applications:read")),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Verify company CIN / LLPIN against MCA registry adapter and log provenance."""
+    entity = await _get_entity_for_application(application_id, claims.tenant_id, session)
+    provider = provider_registry.get_provider("MCA_CIN")
+    res = await provider.verify({
+        "cin": payload.cin_or_llpin,
+        "legal_name": payload.legal_name or entity.legal_name,
+    })
+    ver = Verification(
+        tenant_id=claims.tenant_id,
+        application_id=application_id,
+        provider_id=res.provider_id,
+        execution_mode=res.execution_mode,
+        provider_transaction_ref=res.provider_transaction_ref,
+        status=res.status,
+        response_payload=res.raw_response,
+    )
+    session.add(ver)
+    await _append_audit_log(
+        session=session,
+        tenant_id=claims.tenant_id,
+        event_type="MCA_CIN_VERIFIED" if res.is_valid else "MCA_CIN_FAILED",
+        event_data={"action": "MCA_CIN", "application_id": application_id, "status": res.status},
+        actor_id=claims.user_id,
+        actor_role=claims.role,
+    )
+    await session.commit()
+    return {"verification_id": ver.id, "provider_id": ver.provider_id, "status": ver.status, "is_valid": res.is_valid, "details": res.raw_response}
+
+
+@router.post("/verify-udyam", status_code=status.HTTP_200_OK)
+async def verify_business_udyam(
+    application_id: str,
+    payload: UdyamVerifyRequest,
+    claims: UserClaims = Depends(require_permission("applications:read")),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Verify MSME / Udyam registration number for proprietors and retail merchants."""
+    entity = await _get_entity_for_application(application_id, claims.tenant_id, session)
+    provider = provider_registry.get_provider("UDYAM_MSME")
+    res = await provider.verify({
+        "udyam_number": payload.udyam_number,
+        "enterprise_name": payload.enterprise_name or entity.legal_name,
+    })
+    ver = Verification(
+        tenant_id=claims.tenant_id,
+        application_id=application_id,
+        provider_id=res.provider_id,
+        execution_mode=res.execution_mode,
+        provider_transaction_ref=res.provider_transaction_ref,
+        status=res.status,
+        response_payload=res.raw_response,
+    )
+    session.add(ver)
+    await _append_audit_log(
+        session=session,
+        tenant_id=claims.tenant_id,
+        event_type="UDYAM_VERIFIED" if res.is_valid else "UDYAM_FAILED",
+        event_data={"action": "UDYAM_MSME", "application_id": application_id, "status": res.status},
+        actor_id=claims.user_id,
+        actor_role=claims.role,
+    )
+    await session.commit()
+    return {"verification_id": ver.id, "provider_id": ver.provider_id, "status": ver.status, "is_valid": res.is_valid, "details": res.raw_response}

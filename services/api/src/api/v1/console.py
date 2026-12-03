@@ -730,27 +730,59 @@ function resetDigiLocker() {
 
 async function oneClickCompleteKYC() {
  try {
- showAlert('createAlert', ' Executing 1-Click Complete KYC Workflow (Scan Case Upload Submit Verify)...', 'warning');
+ showAlert('createAlert', ' Executing 1-Click Complete Demo KYC Workflow (Create -> Upload/OCR -> Submit -> Verify -> Risk -> Finalize)...', 'warning');
  const fileInput = document.getElementById('realDocumentFile');
  if (fileInput.files && fileInput.files.length > 0) {
  await scanAndAutoFillForm();
  }
- if (!currentAppId) {
+ currentAppId = null;
  await createApplication();
- }
  if (!currentAppId) return;
 
  if (fileInput.files && fileInput.files.length > 0) {
  await uploadRealDocumentFile();
  } else {
- await simulateDocumentUpload();
+ // Generate a crisp 856x540 PNG demo ID card in-browser so OCR + Forensics complete cleanly in sync_dev
+ const canvas = document.createElement('canvas');
+ canvas.width = 856;
+ canvas.height = 540;
+ const ctx = canvas.getContext('2d');
+ ctx.fillStyle = '#ffffff';
+ ctx.fillRect(0, 0, 856, 540);
+ ctx.fillStyle = '#0f172a';
+ ctx.font = 'bold 28px Arial';
+ ctx.fillText('INCOME TAX DEPARTMENT GOVT OF INDIA', 40, 80);
+ ctx.fillText(document.getElementById('taxId').value || 'ABCDE1234F', 40, 160);
+ ctx.fillText(document.getElementById('fullName').value || 'RAHUL KUMAR SHARMA', 40, 230);
+ ctx.fillText('DOB: 15/08/1990', 40, 300);
+ const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+ const formData = new FormData();
+ formData.append('file', blob, 'demo_pan.png');
+ formData.append('document_type', document.getElementById('realDocType').value || 'PAN');
+ const actorParts = document.getElementById('activeActor').value.split('|');
+ const upRes = await fetch(`/api/v1/applications/${currentAppId}/documents/upload`, {
+ method: 'POST',
+ headers: {
+ 'X-Tenant-ID': document.getElementById('tenantId').value,
+ 'Authorization': `Bearer ${actorParts[2] || ''}`,
+ 'X-Actor-ID': actorParts[0],
+ 'X-Actor-Role': actorParts[1],
+ 'Idempotency-Key': 'demo-up-' + Date.now()
+ },
+ body: formData
+ });
+ if (!upRes.ok) throw new Error('Demo document upload failed');
+ document.getElementById('statDocPrereq').innerHTML = ' Uploaded &amp; OCR Completed';
+ document.getElementById('statDocPrereq').style.color = '#16a34a';
  }
 
  await submitApplication();
  await triggerVerification();
  await assessRisk();
+ await finalizeKyc();
+ await fetchTracking();
 
- showAlert('createAlert', ' <strong>Complete KYC Workflow Executed Successfully!</strong> Application created, AI OCR extracted, document uploaded, submitted, verified against government database, and risk assessed.', 'success');
+ showAlert('createAlert', ' <strong>1-Click Complete Demo KYC Executed Successfully!</strong> Application encrypted (AES-256-GCM), OCR/Forensics passed, verified, risk-scored, finalized, and logged to HMAC-SHA256 audit chain.', 'success');
  } catch (err) {
  showAlert('createAlert', '1-Click KYC Workflow Error: ' + err.message, 'error');
  }

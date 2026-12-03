@@ -100,12 +100,34 @@ class SupportPathInfo(BaseModel):
 class ApplicationOutcomeResponse(BaseModel):
     application_id: str
     outcome: str # APPROVED | REJECTED | NEEDS_CORRECTION | PENDING_REVIEW
+    standard_status: str # NOT_STARTED | IN_PROGRESS | PENDING_DOCUMENTS | PROCESSING | MANUAL_REVIEW | VERIFIED | REJECTED | EXPIRED | RE_KYC_REQUIRED
     status: str
     version: int
     missing_or_invalid_fields: List[OutcomeFieldIssue] = Field(default_factory=list)
     reason: Optional[str] = None
     can_resubmit: bool
     support_path: SupportPathInfo
+
+
+def compute_standard_status(app_status: ApplicationStatus, docs_count: int = 0) -> str:
+    """Map internal workflow state to standard 9-state RBI KYC/KYB lifecycle."""
+    if app_status == ApplicationStatus.APPROVED:
+        return "VERIFIED"
+    if app_status == ApplicationStatus.REJECTED:
+        return "REJECTED"
+    if app_status == ApplicationStatus.REQUIRES_INFO:
+        return "RE_KYC_REQUIRED"
+    if app_status in (
+        ApplicationStatus.IN_REVIEW,
+        ApplicationStatus.PENDING_SECOND_APPROVAL,
+        ApplicationStatus.SENIOR_REVIEW,
+        ApplicationStatus.ESCALATED,
+        ApplicationStatus.SAMPLED_AUDIT,
+    ):
+        return "MANUAL_REVIEW"
+    if app_status == ApplicationStatus.SUBMITTED:
+        return "PROCESSING"
+    return "PENDING_DOCUMENTS" if docs_count == 0 else "IN_PROGRESS"
 
 
 def normalize_application_outcome(app_status: ApplicationStatus) -> str:
@@ -662,6 +684,7 @@ async def get_application_verification_tracking(
     return {
         "application_id": app_entity.id,
         "current_status": app_entity.status.value,
+        "standard_status": compute_standard_status(app_entity.status, len(docs)),
         "overall_state": eval_data["overall_state"],
         "version": app_entity.version,
         "risk_score": app_entity.risk_score,
@@ -1145,9 +1168,15 @@ async def get_application_outcome(
         reason_text = "Application is pending verification or manual review."
         support_path = SupportPathInfo(available=False, type=None, message="Review in progress.")
 
+    docs_cnt_res = await session.execute(
+        select(Document).where(Document.application_id == application_id, Document.tenant_id == claims.tenant_id)
+    )
+    docs_count = len(docs_cnt_res.scalars().all())
+
     return ApplicationOutcomeResponse(
         application_id=app_entity.id,
         outcome=outcome,
+        standard_status=compute_standard_status(app_entity.status, docs_count),
         status=app_entity.status.value,
         version=app_entity.version,
         missing_or_invalid_fields=issues,

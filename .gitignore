@@ -28,6 +28,9 @@ wheels/
 .env
 .env.production
 feonk_local.db
+feonk_local.db-*
+*.db-shm
+*.db-wal
 .venv
 env/
 venv/

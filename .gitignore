@@ -24,8 +24,13 @@ wheels/
 .installed.cfg
 *.egg
 
-# Virtual environments
+# Virtual environments & secrets
 .env
+.env.production
+feonk_local.db
+feonk_local.db-*
+*.db-shm
+*.db-wal
 .venv
 env/
 venv/

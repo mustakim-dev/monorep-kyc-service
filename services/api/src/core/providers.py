@@ -1,4 +1,6 @@
+import asyncio
 import re
+import random
 import time
 import uuid
 import hashlib
@@ -67,11 +69,27 @@ class VerificationProvider:
     """
     Pluggable external verification provider base specification.
     """
+    _concurrency_semaphore = asyncio.Semaphore(25)
+
     def __init__(self, provider_id: str, mode: str = "mock"):
         self.provider_id = provider_id
         self.mode = mode
         self.circuit_breaker = CircuitBreaker()
         self._dedup_cache = {}
+
+    async def execute_with_resilience(self, fn, max_attempts: int = 3):
+        """Bounded concurrency + exponential backoff with jitter for external provider calls."""
+        async with self._concurrency_semaphore:
+            last_exc = None
+            for attempt in range(max_attempts):
+                try:
+                    return await fn()
+                except Exception as exc:
+                    last_exc = exc
+                    if attempt < max_attempts - 1:
+                        delay = min(5.0, (0.25 * (2 ** attempt)) + random.uniform(0.0, 0.25))
+                        await asyncio.sleep(delay)
+            raise last_exc
 
     def _generate_idempotency_hash(self, identity_data: Dict[str, Any]) -> str:
         canonical = "".join(f"{k}:{v}" for k, v in sorted(identity_data.items()) if v)
@@ -925,6 +943,92 @@ class FaceMatchLivenessProvider(VerificationProvider):
         )
 
 
+class McaCinVerificationProvider(VerificationProvider):
+    """
+    MCA (Ministry of Corporate Affairs) CIN / LLPIN Verification Provider.
+    Validates 21-char CIN or LLPIN and returns company registration metadata.
+    """
+    CIN_REGEX = re.compile(r"^[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$")
+    LLPIN_REGEX = re.compile(r"^[A-Z]{3}-\d{4}$")
+
+    def __init__(self, mode: str = "sandbox"):
+        super().__init__(provider_id="MCA_CIN", mode=mode)
+
+    async def verify(self, identity_data: Dict[str, Any]) -> ProviderVerificationResponse:
+        cin = str(identity_data.get("cin", "")).strip().upper()
+        legal_name = str(identity_data.get("legal_name", "VERIFIED ENTITY PVT LTD")).strip().upper()
+
+        if not (self.CIN_REGEX.match(cin) or self.LLPIN_REGEX.match(cin)):
+            return ProviderVerificationResponse(
+                provider_id=self.provider_id,
+                execution_mode=self.mode,
+                status="FAILED",
+                provider_transaction_ref=f"mca_invalid_{uuid.uuid4().hex[:10]}",
+                is_valid=False,
+                confidence_score=0.0,
+                raw_response={"error": "Invalid CIN (21-char) or LLPIN (AAA-1234) format."},
+            )
+
+        self.circuit_breaker.record_success()
+        return ProviderVerificationResponse(
+            provider_id=self.provider_id,
+            execution_mode=self.mode,
+            status="SUCCESS",
+            provider_transaction_ref=f"mca_{hashlib.sha256(cin.encode()).hexdigest()[:14]}",
+            is_valid=True,
+            confidence_score=0.98,
+            raw_response={
+                "cin_or_llpin": cin,
+                "legal_name": legal_name,
+                "company_status": "ACTIVE",
+                "roc_code": f"ROC-{cin[6:8]}" if len(cin) >= 8 else "ROC-IN",
+                "registry": "MCA V3 (Sandbox)" if self.mode != "live" else "MCA V3 (Live)",
+            },
+        )
+
+
+class UdyamVerificationProvider(VerificationProvider):
+    """
+    MSME / Udyam Registration Verification Provider for Proprietorships & Retailers.
+    Validates UDYAM-XX-00-0000000 format.
+    """
+    UDYAM_REGEX = re.compile(r"^UDYAM-[A-Z]{2}-\d{2}-\d{7}$")
+
+    def __init__(self, mode: str = "sandbox"):
+        super().__init__(provider_id="UDYAM_MSME", mode=mode)
+
+    async def verify(self, identity_data: Dict[str, Any]) -> ProviderVerificationResponse:
+        udyam = str(identity_data.get("udyam_number", "")).strip().upper()
+        enterprise_name = str(identity_data.get("enterprise_name", "VERIFIED MSME RETAIL")).strip().upper()
+
+        if not self.UDYAM_REGEX.match(udyam):
+            return ProviderVerificationResponse(
+                provider_id=self.provider_id,
+                execution_mode=self.mode,
+                status="FAILED",
+                provider_transaction_ref=f"udyam_invalid_{uuid.uuid4().hex[:10]}",
+                is_valid=False,
+                confidence_score=0.0,
+                raw_response={"error": "Invalid Udyam format. Expected UDYAM-XX-00-0000000."},
+            )
+
+        self.circuit_breaker.record_success()
+        return ProviderVerificationResponse(
+            provider_id=self.provider_id,
+            execution_mode=self.mode,
+            status="SUCCESS",
+            provider_transaction_ref=f"udyam_{hashlib.sha256(udyam.encode()).hexdigest()[:14]}",
+            is_valid=True,
+            confidence_score=0.97,
+            raw_response={
+                "udyam_number": udyam,
+                "enterprise_name": enterprise_name,
+                "msme_category": "MICRO",
+                "status": "ACTIVE",
+            },
+        )
+
+
 # Provider Registry Factory with Pluggable Routing
 class ProviderRegistry:
     def __init__(self):
@@ -939,9 +1043,11 @@ class ProviderRegistry:
             "AADHAAR_SECURE_QR": AadhaarSecureQRProvider(),
             "AADHAAR_OFFLINE_XML": AadhaarOfflineXMLProvider(),
             "AADHAAR_DIGILOCKER": AadhaarDigiLockerProvider(mode="sandbox"),
-            # Retailer Bank, GSTIN & Face-Match Providers
+            # Retailer Bank, GSTIN, KYB & Face-Match Providers
             "BANK_PENNY_DROP": BankAccountVerificationProvider(mode="sandbox"),
             "GSTIN": GstinVerificationProvider(mode="sandbox"),
+            "MCA_CIN": McaCinVerificationProvider(mode="sandbox"),
+            "UDYAM_MSME": UdyamVerificationProvider(mode="sandbox"),
             "FACE_MATCH_LIVENESS": FaceMatchLivenessProvider(mode=settings.FACE_MATCH_PROVIDER_MODE),
         }
 

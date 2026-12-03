@@ -8,7 +8,7 @@ if "sqlite" in settings.POSTGRES_URL:
         settings.POSTGRES_URL,
         echo=False,
         future=True,
-        connect_args={"check_same_thread": False}
+        connect_args={"check_same_thread": False, "timeout": 30}
     )
 else:
     is_lite = getattr(settings, "FEONK_PROFILE", "lite") == "lite"
@@ -19,6 +19,8 @@ else:
         pool_pre_ping=True,
         pool_size=5 if is_lite else 20,
         max_overflow=5 if is_lite else 10,
+        pool_timeout=settings.DB_POOL_TIMEOUT_SECONDS,
+        pool_recycle=settings.DB_POOL_RECYCLE_SECONDS,
     )
 
 AsyncSessionLocal = async_sessionmaker(

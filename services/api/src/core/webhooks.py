@@ -1,8 +1,33 @@
 import hmac
 import hashlib
+import ipaddress
 import time
 import json
+import urllib.parse
 from typing import Dict, Any, Tuple, Optional
+
+
+def validate_webhook_url(url: str) -> str:
+    """
+    SSRF protection for outbound tenant webhooks.
+    Requires http(s) and rejects loopback, private, link-local, or cloud-metadata hosts.
+    """
+    parsed = urllib.parse.urlparse(url.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Webhook URL must use http:// or https:// with a valid hostname.")
+
+    host = parsed.hostname.lower().strip("[]")
+    if host in ("localhost", "0.0.0.0") or host.endswith((".local", ".internal")):
+        raise ValueError(f"Webhook host '{host}' is blocked by SSRF policy.")
+
+    try:
+        ip_obj = ipaddress.ip_address(host)
+        if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast:
+            raise ValueError(f"Webhook IP '{host}' is blocked by SSRF policy.")
+    except ValueError as e:
+        if "SSRF policy" in str(e):
+            raise
+    return url.strip()
 
 class WebhookSigner:
     """

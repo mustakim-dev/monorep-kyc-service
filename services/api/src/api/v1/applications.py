@@ -1,4 +1,6 @@
+import io
 from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi.responses import Response
 from pydantic import BaseModel, Field, ConfigDict
 from typing import Optional, List
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -98,12 +100,34 @@ class SupportPathInfo(BaseModel):
 class ApplicationOutcomeResponse(BaseModel):
     application_id: str
     outcome: str # APPROVED | REJECTED | NEEDS_CORRECTION | PENDING_REVIEW
+    standard_status: str # NOT_STARTED | IN_PROGRESS | PENDING_DOCUMENTS | PROCESSING | MANUAL_REVIEW | VERIFIED | REJECTED | EXPIRED | RE_KYC_REQUIRED
     status: str
     version: int
     missing_or_invalid_fields: List[OutcomeFieldIssue] = Field(default_factory=list)
     reason: Optional[str] = None
     can_resubmit: bool
     support_path: SupportPathInfo
+
+
+def compute_standard_status(app_status: ApplicationStatus, docs_count: int = 0) -> str:
+    """Map internal workflow state to standard 9-state RBI KYC/KYB lifecycle."""
+    if app_status == ApplicationStatus.APPROVED:
+        return "VERIFIED"
+    if app_status == ApplicationStatus.REJECTED:
+        return "REJECTED"
+    if app_status == ApplicationStatus.REQUIRES_INFO:
+        return "RE_KYC_REQUIRED"
+    if app_status in (
+        ApplicationStatus.IN_REVIEW,
+        ApplicationStatus.PENDING_SECOND_APPROVAL,
+        ApplicationStatus.SENIOR_REVIEW,
+        ApplicationStatus.ESCALATED,
+        ApplicationStatus.SAMPLED_AUDIT,
+    ):
+        return "MANUAL_REVIEW"
+    if app_status == ApplicationStatus.SUBMITTED:
+        return "PROCESSING"
+    return "PENDING_DOCUMENTS" if docs_count == 0 else "IN_PROGRESS"
 
 
 def normalize_application_outcome(app_status: ApplicationStatus) -> str:
@@ -131,6 +155,8 @@ async def _append_audit_log(
         .order_by(AuditLog.sequence_number.desc())
         .limit(1)
     )
+    if "sqlite" not in settings.POSTGRES_URL:
+        last_log_stmt = last_log_stmt.with_for_update()
     last_log_res = await session.execute(last_log_stmt)
     last_log = last_log_res.scalar_one_or_none()
     next_seq = (last_log.sequence_number + 1) if last_log else 1
@@ -481,19 +507,27 @@ def _evaluate_application_steps(
 
     failed_step: Optional[str] = None
     failure_reason: Optional[str] = None
+    failed_document_id: Optional[str] = None
+    failed_document_type: Optional[str] = None
 
     if quarantined_docs:
         failed_step = "malware_scan"
-        failure_reason = f"Document '{quarantined_docs[0].document_type}' failed antivirus/security check and was quarantined."
+        failed_document_id = quarantined_docs[0].id
+        failed_document_type = quarantined_docs[0].document_type
+        failure_reason = f"Document '{quarantined_docs[0].document_type}' ({quarantined_docs[0].id}) failed antivirus/security check and was quarantined."
     elif tampered_docs:
         failed_step = "document_forensics"
+        failed_document_id = tampered_docs[0].id
+        failed_document_type = tampered_docs[0].document_type
         forensics_info = (tampered_docs[0].ocr_extracted_data or {}).get("_forensics") or {}
         flags = forensics_info.get("flags") or []
         flag_msg = flags[0].get("message") if flags and isinstance(flags[0], dict) else "Manipulation signatures detected."
-        failure_reason = f"Document '{tampered_docs[0].document_type}' failed authenticity forensics: {flag_msg}"
+        failure_reason = f"Document '{tampered_docs[0].document_type}' ({tampered_docs[0].id}) failed authenticity forensics: {flag_msg}"
     elif failed_ocr_docs and not completed_ocr_docs:
         failed_step = "ocr_extraction"
-        failure_reason = f"OCR extraction failed on '{failed_ocr_docs[0].document_type}': unreadable or missing text. Please re-upload a clear image/PDF."
+        failed_document_id = failed_ocr_docs[0].id
+        failed_document_type = failed_ocr_docs[0].document_type
+        failure_reason = f"OCR extraction failed on '{failed_ocr_docs[0].document_type}' ({failed_ocr_docs[0].id}): unreadable or missing text. Please re-upload a clear image/PDF."
     elif failed_ver and not provider_done:
         failed_step = "provider_verification"
         failure_reason = f"External verification failed via {failed_ver.provider_id} with status '{failed_ver.status}'."
@@ -572,11 +606,16 @@ def _evaluate_application_steps(
         if col
     ]
 
+    redirect_step = failed_step or next_pending_step
+
     return {
         "overall_state": overall_state,
         "failed_step": failed_step,
         "failure_reason": failure_reason,
+        "failed_document_id": failed_document_id,
+        "failed_document_type": failed_document_type,
         "next_pending_step": next_pending_step,
+        "redirect_step": redirect_step,
         "steps": {
             "application_created": True,
             "document_uploaded": has_docs,
@@ -645,17 +684,27 @@ async def get_application_verification_tracking(
     return {
         "application_id": app_entity.id,
         "current_status": app_entity.status.value,
+        "standard_status": compute_standard_status(app_entity.status, len(docs)),
         "overall_state": eval_data["overall_state"],
         "version": app_entity.version,
         "risk_score": app_entity.risk_score,
         "risk_tier": app_entity.risk_tier,
         "failed_step": eval_data["failed_step"],
         "failure_reason": eval_data["failure_reason"],
+        "failed_document_id": eval_data["failed_document_id"],
+        "failed_document_type": eval_data["failed_document_type"],
         "next_pending_step": eval_data["next_pending_step"],
+        "redirect_step": eval_data["redirect_step"],
         "steps": eval_data["steps"],
         "step_details": eval_data["step_details"],
         "documents_count": len(docs),
         "verifications_count": len(vers),
+        "compliance_standards": {
+            "pmla_retention_years": 5,
+            "pii_encryption": "AES-256-GCM",
+            "audit_chain": "HMAC-SHA256",
+            "data_minimization_masked": True,
+        },
         "encryption_and_audit": {
             "encryption_algorithm": "AES-256-GCM",
             "key_version": settings.PII_ACTIVE_KEY_VERSION,
@@ -711,7 +760,10 @@ async def finalize_application_verification(
             "version": app_entity.version,
             "failed_step": failed_step,
             "failure_reason": failure_reason,
+            "failed_document_id": eval_data["failed_document_id"],
+            "failed_document_type": eval_data["failed_document_type"],
             "next_pending_step": None,
+            "redirect_step": eval_data["redirect_step"],
             "step_details": eval_data["step_details"],
         }
 
@@ -726,6 +778,8 @@ async def finalize_application_verification(
                 "action": "KYC_VERIFICATION_REJECTED",
                 "application_id": app_entity.id,
                 "failed_step": failed_step,
+                "failed_document_id": eval_data["failed_document_id"],
+                "failed_document_type": eval_data["failed_document_type"],
                 "failure_reason": failure_reason,
                 "new_status": app_entity.status.value,
             },
@@ -740,7 +794,10 @@ async def finalize_application_verification(
             "version": app_entity.version,
             "failed_step": failed_step,
             "failure_reason": failure_reason,
+            "failed_document_id": eval_data["failed_document_id"],
+            "failed_document_type": eval_data["failed_document_type"],
             "next_pending_step": None,
+            "redirect_step": failed_step,
             "step_details": eval_data["step_details"],
         }
 
@@ -756,6 +813,8 @@ async def finalize_application_verification(
                 "action": "KYC_STEP_FAILED",
                 "application_id": app_entity.id,
                 "failed_step": failed_step,
+                "failed_document_id": eval_data["failed_document_id"],
+                "failed_document_type": eval_data["failed_document_type"],
                 "failure_reason": failure_reason,
                 "status": app_entity.status.value,
             },
@@ -770,7 +829,10 @@ async def finalize_application_verification(
             "version": app_entity.version,
             "failed_step": failed_step,
             "failure_reason": failure_reason,
+            "failed_document_id": eval_data["failed_document_id"],
+            "failed_document_type": eval_data["failed_document_type"],
             "next_pending_step": "ocr_extraction",
+            "redirect_step": "ocr_extraction",
             "step_details": eval_data["step_details"],
         }
 
@@ -1106,13 +1168,133 @@ async def get_application_outcome(
         reason_text = "Application is pending verification or manual review."
         support_path = SupportPathInfo(available=False, type=None, message="Review in progress.")
 
+    docs_cnt_res = await session.execute(
+        select(Document).where(Document.application_id == application_id, Document.tenant_id == claims.tenant_id)
+    )
+    docs_count = len(docs_cnt_res.scalars().all())
+
     return ApplicationOutcomeResponse(
         application_id=app_entity.id,
         outcome=outcome,
+        standard_status=compute_standard_status(app_entity.status, docs_count),
         status=app_entity.status.value,
         version=app_entity.version,
         missing_or_invalid_fields=issues,
         reason=reason_text,
         can_resubmit=can_resubmit,
         support_path=support_path,
+    )
+
+
+@router.get("/{application_id}/report.pdf", status_code=status.HTTP_200_OK)
+async def get_application_case_pdf(
+    application_id: str,
+    claims: UserClaims = Depends(require_permission("applications:read")),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """
+    Generate and serve a downloadable/inline-viewable KYC/KYB Case Compliance PDF.
+    Masks restricted PII per PMLA / DPDP data-minimization standards, includes
+    document-level failure/redirect diagnostics and HMAC-SHA256 audit hash provenance.
+    """
+    from PIL import Image, ImageDraw
+
+    app_res = await session.execute(
+        select(Application).where(Application.id == application_id, Application.tenant_id == claims.tenant_id)
+    )
+    app_entity = app_res.scalar_one_or_none()
+    if not app_entity:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found")
+
+    docs_res = await session.execute(
+        select(Document).where(Document.application_id == application_id, Document.tenant_id == claims.tenant_id)
+    )
+    docs = list(docs_res.scalars().all())
+    vers_res = await session.execute(
+        select(Verification).where(Verification.application_id == application_id, Verification.tenant_id == claims.tenant_id)
+    )
+    vers = list(vers_res.scalars().all())
+    audit_res = await session.execute(
+        select(AuditLog).where(AuditLog.tenant_id == claims.tenant_id).order_by(AuditLog.sequence_number.desc())
+    )
+    app_audits = [
+        a for a in audit_res.scalars().all()
+        if isinstance(a.event_data, dict) and a.event_data.get("application_id") == application_id
+    ]
+
+    eval_data = _evaluate_application_steps(app_entity, docs, vers)
+    raw_tax = encryptor.decrypt(app_entity.encrypted_tax_id) if app_entity.encrypted_tax_id else ""
+    masked_tax = f"{'*' * max(0, len(raw_tax) - 4)}{raw_tax[-4:]}" if raw_tax else "N/A"
+    raw_name = encryptor.decrypt(app_entity.encrypted_full_name) if app_entity.encrypted_full_name else "N/A"
+
+    lines = [
+        "FEONK KYC/KYB CASE COMPLIANCE & AUDIT REPORT",
+        "=" * 64,
+        f"Application ID   : {app_entity.id}",
+        f"Tenant ID        : {app_entity.tenant_id}",
+        f"Customer Type    : {app_entity.customer_type}",
+        f"Applicant (Mask) : {raw_name[:2]}*** | ID: {masked_tax}",
+        f"Workflow Status  : {app_entity.status.value} (v{app_entity.version})",
+        f"Overall State    : {eval_data['overall_state']}",
+        f"Risk Score/Tier  : {app_entity.risk_score if app_entity.risk_score is not None else 'N/A'} / {app_entity.risk_tier or 'N/A'}",
+        "-" * 64,
+        "FAILURE / REDIRECT DIAGNOSTICS",
+        f"Failed Step      : {eval_data['failed_step'] or 'None'}",
+        f"Failed Document  : {eval_data['failed_document_type'] or 'N/A'} ({eval_data['failed_document_id'] or 'N/A'})",
+        f"Failure Reason   : {(eval_data['failure_reason'] or 'None')[:90]}",
+        f"Redirect Step    : {eval_data['redirect_step'] or 'None (Complete)'}",
+        "-" * 64,
+        "STEP-BY-STEP VERIFICATION STATUS",
+    ]
+    for step_key, detail in eval_data["step_details"].items():
+        lines.append(f" - {step_key:<22}: {detail['status'].upper():<10} | {detail['reason'][:48]}")
+
+    lines.extend([
+        "-" * 64,
+        f"DOCUMENTS ({len(docs)}) & VERIFICATIONS ({len(vers)})",
+    ])
+    for d in docs[:5]:
+        lines.append(f" * Doc {d.document_type} ({d.id[:8]}): OCR={d.ocr_status}, SHA256={d.file_sha256[:16]}...")
+    for v in vers[:5]:
+        lines.append(f" * Ver {v.provider_id} ({v.execution_mode}): {v.status} | Ref={v.provider_transaction_ref}")
+
+    lines.extend([
+        "-" * 64,
+        "GOVERNMENT AUDITING & ENCRYPTION STANDARDS",
+        " * PII Encryption : AES-256-GCM (Key Version: " + settings.PII_ACTIVE_KEY_VERSION + ")",
+        " * Retention      : PMLA Sec 12 (5 Years) | DPDP Data Minimization Active",
+        f" * Audit Chain    : HMAC-SHA256 ({len(app_audits)} chained events)",
+    ])
+    if app_audits:
+        lines.append(f" * Latest Hash    : {app_audits[0].event_hash[:48]}...")
+
+    img = Image.new("RGB", (1240, 1754), color=(255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    y = 60
+    for line in lines:
+        draw.text((60, y), line, fill=(15, 23, 42))
+        y += 32
+
+    pdf_buf = io.BytesIO()
+    img.save(pdf_buf, format="PDF", resolution=150.0)
+    pdf_bytes = pdf_buf.getvalue()
+
+    await _append_audit_log(
+        session=session,
+        tenant_id=claims.tenant_id,
+        event_type="CASE_PDF_EXPORTED",
+        event_data={
+            "action": "CASE_PDF_EXPORTED",
+            "application_id": app_entity.id,
+            "pdf_size_bytes": len(pdf_bytes),
+        },
+        actor_id=claims.user_id,
+        actor_role=claims.role,
+    )
+    await session.commit()
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="feonk_case_{app_entity.id}.pdf"'},
     )

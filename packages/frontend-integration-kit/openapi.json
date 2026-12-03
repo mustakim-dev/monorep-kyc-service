@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "FEONK KYC Backend",
-    "description": "\n# FeonkPay \u2014 KYC, KYB & Fraud Detection API\n\nBackend API for multi-tenant identity verification, business KYB, AML screening, configurable fraud rules, and real-time transaction risk scoring.\n\n### Core Capabilities\n- **Direct DigiLocker & Aadhaar Offline Flows:** OAuth 2.0 PKCE authorization + live token/e-Aadhaar XML exchange (`DIGILOCKER_PROVIDER_MODE=production|live`), OTP verification, and RSA-2048 offline XML/QR adapters.\n- **Dual PAN Gateways:** Cashfree PAN Sync (REST) and Income Tax Department CPC 2.0 (Service ID 10001 SOAP) adapters.\n- **OCR & Document Forensics:** Tesseract 5.5 extraction with bounding-box cropping, clean `ocr_status=\"failed\"` handling in production, and binary/EXIF tampering checks.\n- **Step Diagnostics & Pending-to-Complete Workflow:** `GET /api/v1/applications/{id}/tracking` and `POST /api/v1/applications/{id}/finalize` persist unfinished applications as pending (`DRAFT`) and report exact `failed_step`, `failure_reason`, and `next_pending_step` before finalizing to `APPROVED` or `REJECTED`.\n- **Field-Level Encryption:** AES-GCM-256 encryption at rest for restricted PII with multi-version key rotation (`key_id:v1`).\n- **Governance & Dual Control:** Maker-checker separation (`Submitter != Reviewer`), 15-minute exclusive reviewer lock leases, Four-Eyes dual approval on high-risk/PEP cases, and 5 granular review actions.\n- **Tamper-Evident Audit Chain:** HMAC-SHA256 hash-chained `audit_logs` (`GET /api/v1/applications/{id}/audit-trail`) with signed checkpoints.\n- **Hybrid ML Fraud & MLOps:** Scikit-Learn scoring (`POST /fraud/score`), configurable Velocity/Geo/Device rules, auto-flagged compliance alerts, and MLflow/Cron weekly retraining.\n\n### Interactive Developer Tools\n- **4-Tab Developer Console:** [/console](/console) (also at [/](/))\n- **PostgreSQL Schema Reference:** [/db-docs](/db-docs) \u2014 25-table interactive schema & DDL explorer\n",
+    "description": "\n# FeonkPay \u2014 KYC, KYB & Fraud Detection API\n\nBackend API for multi-tenant identity verification, business KYB, AML screening, configurable fraud rules, and real-time transaction risk scoring.\n\n### Core Capabilities\n- **Direct DigiLocker & Aadhaar Offline Flows:** OAuth 2.0 PKCE authorization + live token/e-Aadhaar XML exchange (`DIGILOCKER_PROVIDER_MODE=production|live`), OTP verification, and RSA-2048 offline XML/QR adapters.\n- **Dual PAN Gateways:** Cashfree PAN Sync (REST) and Income Tax Department CPC 2.0 (Service ID 10001 SOAP) adapters.\n- **OCR & Document Forensics:** Tesseract 5.5 extraction with bounding-box cropping, clean `ocr_status=\"failed\"` handling in production, and binary/EXIF tampering checks.\n- **Step Diagnostics & Pending-to-Complete Workflow:** `GET /api/v1/applications/{id}/tracking` and `POST /api/v1/applications/{id}/finalize` persist unfinished applications as pending (`DRAFT`) and report exact `failed_step`, `failure_reason`, and `next_pending_step` before finalizing to `APPROVED` or `REJECTED`.\n- **Field-Level Encryption:** AES-GCM-256 encryption at rest for restricted PII with multi-version key rotation (`key_id:v1`).\n- **Governance & Dual Control:** Maker-checker separation (`Submitter != Reviewer`), 15-minute exclusive reviewer lock leases, Four-Eyes dual approval on high-risk/PEP cases, and 5 granular review actions.\n- **Tamper-Evident Audit Chain & Case PDF:** HMAC-SHA256 hash-chained `audit_logs` (`GET /api/v1/applications/{id}/audit-trail`) and PMLA-compliant Case PDF report (`GET /api/v1/applications/{id}/report.pdf`).\n- **Production Hardening:** Sliding-window API rate limiting (`RateLimitMiddleware`), Redis-backed idempotency (`IDEMPOTENCY_TTL_SECONDS=86400`), outbound webhook SSRF IP guard, and tuned PostgreSQL connection pooling (`pool_timeout`, `pool_recycle`).\n- **Hybrid ML Fraud & MLOps:** Scikit-Learn scoring (`POST /fraud/score`), configurable Velocity/Geo/Device rules, auto-flagged compliance alerts, and MLflow/Cron weekly retraining.\n\n### Interactive Developer Tools\n- **4-Tab Developer Console:** [/console](/console) (also at [/](/))\n- **PostgreSQL Schema Reference:** [/db-docs](/db-docs) \u2014 25-table interactive schema & DDL explorer\n",
     "version": "2.0.0"
   },
   "paths": {
@@ -2637,6 +2637,95 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApplicationOutcomeResponse"
                 }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application_id}/report.pdf": {
+      "get": {
+        "tags": [
+          "KYC / KYB Applications"
+        ],
+        "summary": "Get Application Case Pdf",
+        "description": "Generate and serve a downloadable/inline-viewable KYC/KYB Case Compliance PDF.\nMasks restricted PII per PMLA / DPDP data-minimization standards, includes\ndocument-level failure/redirect diagnostics and HMAC-SHA256 audit hash provenance.",
+        "operationId": "get_application_case_pdf_api_v1_applications__application_id__report_pdf_get",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -6268,6 +6357,204 @@
         }
       }
     },
+    "/api/v1/kyc/{application_id}/business/verify-cin": {
+      "post": {
+        "tags": [
+          "Business KYB & Beneficial Ownership"
+        ],
+        "summary": "Verify Business Cin",
+        "description": "Verify company CIN / LLPIN against MCA registry adapter and log provenance.",
+        "operationId": "verify_business_cin_api_v1_kyc__application_id__business_verify_cin_post",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CinVerifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/kyc/{application_id}/business/verify-udyam": {
+      "post": {
+        "tags": [
+          "Business KYB & Beneficial Ownership"
+        ],
+        "summary": "Verify Business Udyam",
+        "description": "Verify MSME / Udyam registration number for proprietors and retail merchants.",
+        "operationId": "verify_business_udyam_api_v1_kyc__application_id__business_verify_udyam_post",
+        "parameters": [
+          {
+            "name": "application_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Application Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "X-Tenant-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UdyamVerifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/kyc/{application_id}/individual/address": {
       "post": {
         "tags": [
@@ -8319,6 +8606,10 @@
             "type": "string",
             "title": "Outcome"
           },
+          "standard_status": {
+            "type": "string",
+            "title": "Standard Status"
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -8357,6 +8648,7 @@
         "required": [
           "application_id",
           "outcome",
+          "standard_status",
           "status",
           "version",
           "can_resubmit",
@@ -8861,6 +9153,34 @@
           "nature_of_business"
         ],
         "title": "BusinessProfileRequest"
+      },
+      "CinVerifyRequest": {
+        "properties": {
+          "cin_or_llpin": {
+            "type": "string",
+            "maxLength": 25,
+            "minLength": 7,
+            "title": "Cin Or Llpin"
+          },
+          "legal_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legal Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cin_or_llpin"
+        ],
+        "title": "CinVerifyRequest"
       },
       "CkycrRequest": {
         "properties": {
@@ -10767,6 +11087,34 @@
         },
         "type": "object",
         "title": "TriggerVerificationRequest"
+      },
+      "UdyamVerifyRequest": {
+        "properties": {
+          "udyam_number": {
+            "type": "string",
+            "maxLength": 25,
+            "minLength": 15,
+            "title": "Udyam Number"
+          },
+          "enterprise_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enterprise Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "udyam_number"
+        ],
+        "title": "UdyamVerifyRequest"
       },
       "UpdateApplicationRequest": {
         "properties": {

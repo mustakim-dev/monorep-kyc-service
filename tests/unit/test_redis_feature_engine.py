@@ -4,19 +4,17 @@ import pytest
 from decimal import Decimal
 from sqlalchemy import select
 
-from services.api.src.core.database import AsyncSessionLocal, Base, engine as db_engine
 from services.api.src.fraud.infrastructure.feature_engine import RedisFeatureEngine, ATOMIC_FEATURE_LUA
 from services.api.src.models.entities import CustomerBehaviorProfile, DeviceProfile
+from tests.conftest import TestSessionLocal
 
 
 @pytest.mark.asyncio
 async def test_feature_engine_dedup_concurrency_and_pg_rehydration():
-    async with db_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
     engine = RedisFeatureEngine()
     tenant = f"tenant_lua_{uuid.uuid4().hex[:8]}"
 
-    async with AsyncSessionLocal() as session:
+    async with TestSessionLocal() as session:
         # 1. Seed durable PG profile to simulate Redis restart / cold miss rehydration
         session.add(
             CustomerBehaviorProfile(

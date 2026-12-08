@@ -3,7 +3,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688.svg)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/Docker-Lite%20%7C%20Full-2496ED.svg)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/tests-171%20passing-brightgreen.svg)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-175%20passing-brightgreen.svg)](#testing--quality)
 
 FeonkPay's identity and risk backend handles **Retailer Registration KYC**, **Business KYB**, **AML/PEP Screening**, and **Real-Time Transaction Fraud Scoring** (`POST /fraud/score`). It is built with FastAPI, SQLAlchemy, PostgreSQL (with SQLite fallback for local dev), Redis, S3/MinIO, Scikit-Learn, and optional Kafka workers.
 
@@ -36,6 +36,20 @@ flowchart LR
     Fix -->|"POST /submit"| Check
 ```
 
+### Real-Time Fraud Intelligence & Auto-Train Flow
+
+```mermaid
+flowchart LR
+    Txn["POST /fraud/score\n(Idempotency-Key + 10s Policy Cache)"] --> Vel["Redis Lua Velocity\n(5m / 1h / 24h + PG Rehydration)"]
+    Vel --> ML["Calibrated HistGradientBoosting (v1)\n+ Non-Blocking Shadow Model"]
+    ML --> Rules["Versioned Rules + Policy Thresholds\n(APPROVE / REVIEW / DECLINE)"]
+    Rules -->|"REVIEW / DECLINE"| Case["Auto-Opened FraudCase\n+ Compliance Alert + Outbox"]
+    Case -->|"Analyst Resolve / Feedback"| FB["FraudFeedback Store"]
+    FB -->|"auto_train.py + IEEE-CIS Adapter"| Gate{"Promotion Gate\n(PR-AUC & Brier)"}
+    Gate -->|"Pass"| Promote["Promote Active Model"]
+    Gate -->|"Hold"| Shadow["Stage as Shadow Model"]
+```
+
 ---
 
 ## Live Local URLs
@@ -44,7 +58,7 @@ Once the server is running (`127.0.0.1:8000`), you can open any of these directl
 
 | Interface | URL | Purpose |
 |---|---|---|
-| **4-Tab Developer Console** | [http://127.0.0.1:8000/console](http://127.0.0.1:8000/console) (also `/`) | Test `1. AI-Assisted KYC`, `2. ML Fraud Scoring`, `3. Rule Engine`, and `4. Compliance Alerts` |
+| **4-Tab Developer Console** | [http://127.0.0.1:8000/console](http://127.0.0.1:8000/console) (also `/`) | Test `1. AI-Assisted & Hybrid KYC`, `2. ML Fraud Scoring, Auto-Train & Feedback`, `3. Versioned Rules & Policies`, and `4. Alerts, Cases & Verified Feedback` |
 | **Swagger UI** | [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) | Interactive API explorer ("Try it out") |
 | **ReDoc API Docs** | [http://127.0.0.1:8000/redoc](http://127.0.0.1:8000/redoc) | Three-panel API reference |
 | **PostgreSQL Schema Docs** | [http://127.0.0.1:8000/db-docs](http://127.0.0.1:8000/db-docs) | ReDoc-style 24-table schema & copyable PostgreSQL DDL |
@@ -174,7 +188,7 @@ python3 -m ml.evaluation.benchmark_api --requests 50 --concurrency 10
 ## Testing & Quality
 
 ```bash
-# Run full test suite (171 tests)
+# Run full test suite (175 tests)
 python3 -m pytest tests -q
 
 # Run static checks (same as GitHub Actions CI)

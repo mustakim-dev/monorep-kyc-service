@@ -372,6 +372,11 @@ CONSOLE_HTML = """<!DOCTYPE html>
  <button onclick="triggerAutoTrain()" style="background:#7c3aed;">Run Auto-Train</button>
  <button class="secondary" onclick="loadAutoTrainStatus()">Auto-Train Status</button>
  </div>
+ <div class="btn-group" style="margin-top:8px;">
+ <button class="secondary" onclick="loadAssessmentReasons()">Decision Reasons</button>
+ <button onclick="submitAnalystFeedback('TRUE_POSITIVE')" style="background:#dc2626;">Mark True Positive</button>
+ <button onclick="submitAnalystFeedback('FALSE_POSITIVE')" style="background:#059669;">Mark False Positive</button>
+ </div>
  </div>
  <div class="card">
  <div class="card-title"><span>ML Score, Triggered Rules & Drift Output</span></div>
@@ -441,6 +446,7 @@ CONSOLE_HTML = """<!DOCTYPE html>
  <span>Fraud Cases &amp; Service Readiness</span>
  <div class="btn-group" style="margin:0;">
  <button class="secondary" onclick="loadFraudCases()" style="padding:6px 12px; font-size:12px;">Refresh Fraud Cases</button>
+ <button class="secondary" onclick="loadVerifiedFeedback()" style="padding:6px 12px; font-size:12px;">Verified Feedback</button>
  <button onclick="checkFraudHealth()" style="padding:6px 12px; font-size:12px; background:#059669;">Check Fraud Health</button>
  </div>
  </div>
@@ -452,6 +458,7 @@ CONSOLE_HTML = """<!DOCTYPE html>
 <script>
 let currentAppId = null;
 let currentVersion = 1;
+let lastAssessmentId = null;
 
 function getHeaders() {
  const actorParts = document.getElementById('activeActor').value.split('|');
@@ -1205,6 +1212,7 @@ async function scoreFraudTxn() {
  };
  const res = await fetch('/fraud/score', { method: 'POST', headers: getHeaders(), body: JSON.stringify(payload) });
  const data = await res.json();
+ if (data && data.assessment_id) lastAssessmentId = data.assessment_id;
  document.getElementById('fraudResultJson').innerText = JSON.stringify(data, null, 2);
 }
 
@@ -1269,13 +1277,64 @@ async function createFraudPolicy() {
  }
 }
 
+async function loadAssessmentReasons() {
+ if (!lastAssessmentId) {
+ document.getElementById('fraudResultJson').innerText = 'Score a transaction first to inspect its decision reasons.';
+ return;
+ }
+ try {
+ const res = await fetch(`/api/v1/fraud/assessments/${lastAssessmentId}/reasons`, { headers: getHeaders() });
+ document.getElementById('fraudResultJson').innerText = JSON.stringify(await res.json(), null, 2);
+ } catch (err) {
+ document.getElementById('fraudResultJson').innerText = 'Error: ' + err.message;
+ }
+}
+
+async function submitAnalystFeedback(label) {
+ if (!lastAssessmentId) {
+ document.getElementById('fraudResultJson').innerText = 'Score a transaction first before submitting analyst feedback.';
+ return;
+ }
+ try {
+ const res = await fetch(`/api/v1/fraud/assessments/${lastAssessmentId}/feedback`, {
+ method: 'POST',
+ headers: getHeaders(),
+ body: JSON.stringify({ analyst_label: label, notes: 'Labeled via Developer Console (' + label + ').' })
+ });
+ document.getElementById('fraudResultJson').innerText = JSON.stringify(await res.json(), null, 2);
+ } catch (err) {
+ document.getElementById('fraudResultJson').innerText = 'Error: ' + err.message;
+ }
+}
+
+async function loadRuleVersions(ruleId) {
+ try {
+ const res = await fetch(`/api/v1/fraud/rules/${ruleId}/versions`, { headers: getHeaders() });
+ document.getElementById('policiesListJson').innerText = JSON.stringify(await res.json(), null, 2);
+ } catch (err) {
+ document.getElementById('policiesListJson').innerText = 'Error: ' + err.message;
+ }
+}
+
+async function loadVerifiedFeedback() {
+ try {
+ const res = await fetch('/api/v1/fraud/feedback', { headers: getHeaders() });
+ document.getElementById('fraudCasesJson').innerText = JSON.stringify(await res.json(), null, 2);
+ } catch (err) {
+ document.getElementById('fraudCasesJson').innerText = 'Error: ' + err.message;
+ }
+}
+
 async function loadFraudRules() {
  const res = await fetch('/api/v1/fraud/rules', { headers: getHeaders() });
  const rules = await res.json();
  document.getElementById('rulesListContainer').innerHTML = rules.map(r =>
  `<div style="padding:10px; border:1px solid #e2e8f0; border-radius:6px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
  <div><strong>${r.rule_code}</strong> (${r.rule_type}, +${r.risk_points} pts)<br><span style="color:#64748b;">${r.name} | ${JSON.stringify(r.threshold_config)}</span></div>
+ <div style="display:flex; gap:6px;">
+ <button class="secondary" onclick="loadRuleVersions('${r.id}')" style="padding:6px 10px; font-size:12px;">Versions</button>
  <button onclick="toggleFraudRule('${r.id}', ${!r.is_active})" style="padding:6px 12px; font-size:12px; background:${r.is_active ? '#16a34a' : '#64748b'};">${r.is_active ? 'ON' : 'OFF'}</button>
+ </div>
  </div>`
  ).join('');
 }

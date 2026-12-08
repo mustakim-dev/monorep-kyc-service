@@ -1,0 +1,358 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2200 1520" width="2200" height="1520">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect x="0" y="0" width="2200" height="1520" fill="#f8fafc"/>
+
+  <!-- Title Banner -->
+  <rect x="30" y="24" width="2140" height="72" rx="10" fill="#0f172a"/>
+  <text x="60" y="64" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="700" fill="#ffffff">FeonkPay — Complete Hybrid KYC &amp; KYB Flow + 21-Table Database ERD</text>
+  <text x="60" y="85" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#94a3b8">End-to-End RBI-Aligned Workflow | PK / FK / UQ Constraints | 1:1 &amp; 1:N Relationships | Multi-Tenant &amp; Tamper-Evident Audit</text>
+
+  <!-- SECTION 1: END-TO-END HYBRID KYC/KYB FLOW -->
+  <rect x="30" y="114" width="2140" height="210" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="54" y="142" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#0f172a">1. END-TO-END HYBRID KYC / KYB WORKFLOW</text>
+
+  <!-- Step 1 -->
+  <rect x="54" y="160" width="240" height="136" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="70" y="184" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#1d4ed8">1. Intake &amp; Consent</text>
+  <text x="70" y="206" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">POST /applications (AES-GCM PII)</text>
+  <text x="70" y="224" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">POST /individual/consents</text>
+  <text x="70" y="242" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">POST /individual/address</text>
+  <text x="70" y="262" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Status: DRAFT -&gt; IN_PROGRESS</text>
+  <text x="70" y="280" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Idempotency-Key enforced</text>
+
+  <path d="M 294 228 L 336 228" stroke="#2563eb" stroke-width="2" fill="none" marker-end="url(#arrow-blue)"/>
+
+  <!-- Step 2 -->
+  <rect x="342" y="160" width="290" height="136" rx="8" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/>
+  <text x="358" y="184" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#047857">2. Free Local &amp; DigiLocker (Rs 0)</text>
+  <text x="358" y="206" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">Direct Govt DigiLocker PKCE / OTP</text>
+  <text x="358" y="224" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">UIDAI RSA-2048 XML + Secure QR</text>
+  <text x="358" y="242" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">Tesseract OCR (Small -&gt; Medium)</text>
+  <text x="358" y="262" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#047857">Forensics: EXIF, Aspect Ratio, PAN 5th</text>
+  <text x="358" y="280" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">S3/MinIO + EICAR Scan + SHA-256</text>
+
+  <path d="M 632 228 L 674 228" stroke="#059669" stroke-width="2" fill="none" marker-end="url(#arrow-emerald)"/>
+
+  <!-- Step 3 -->
+  <rect x="680" y="160" width="295" height="136" rx="8" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="696" y="184" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#b45309">3. External KYC &amp; KYB Checks</text>
+  <text x="696" y="206" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">Cashfree PAN / ITD CPC 2.0 SOAP</text>
+  <text x="696" y="224" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">Bank Penny-Drop + GSTIN + CIN/Udyam</text>
+  <text x="696" y="242" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">KYB: Auth Persons + UBO Graph (&gt;=10%)</text>
+  <text x="696" y="262" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">V-CIP Live Video + Geo-Fence (India)</text>
+  <text x="696" y="280" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Circuit Breaker + Deduplication</text>
+
+  <path d="M 975 228 L 1017 228" stroke="#334155" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- Step 4 -->
+  <rect x="1023" y="160" width="280" height="136" rx="8" fill="#fef2f2" stroke="#ef4444" stroke-width="1.5"/>
+  <text x="1039" y="184" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#b91c1c">4. AML, Risk &amp; Forensics</text>
+  <text x="1039" y="206" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">PEP / Sanctions / Adverse Media</text>
+  <text x="1039" y="224" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">STR Export (Anti-Tipping-Off)</text>
+  <text x="1039" y="242" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">Risk Score 0-100 (LOW/MED/HIGH)</text>
+  <text x="1039" y="262" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">Tamper Flag RSK-DOC-003 (+50 pts)</text>
+  <text x="1039" y="280" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">5-10% QA Auto-Approval Sampling</text>
+
+  <path d="M 1303 228 L 1345 228" stroke="#334155" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- Step 5 -->
+  <rect x="1351" y="160" width="320" height="136" rx="8" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="1367" y="184" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#6d28d9">5. Governance &amp; Dual Control</text>
+  <text x="1367" y="206" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">15-min Exclusive Reviewer Lock Lease</text>
+  <text x="1367" y="224" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">Maker-Checker (Submitter != Approver)</text>
+  <text x="1367" y="242" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">4-Eyes Dual Approval (High Risk / PEP)</text>
+  <text x="1367" y="262" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">5 Actions: APPROVE, REJECT, ESCALATE,</text>
+  <text x="1367" y="280" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">REQUEST_MORE_INFO, SEND_TO_SENIOR</text>
+
+  <path d="M 1671 228 L 1713 228" stroke="#334155" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- Step 6 -->
+  <rect x="1719" y="160" width="425" height="136" rx="8" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="1735" y="184" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" fill="#15803d">6. Outcome, Webhooks &amp; Re-KYC</text>
+  <text x="1735" y="206" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">GET /applications/{id}/outcome (NestJS)</text>
+  <text x="1735" y="224" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">APPROVED | REJECTED | NEEDS_CORRECTION</text>
+  <text x="1735" y="242" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#1e293b">Signed Webhook (X-Feonk-Signature HMAC)</text>
+  <text x="1735" y="262" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">HMAC-SHA256 Audit Chain + Periodic Re-KYC</text>
+  <text x="1735" y="280" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#475569">(2y High, 8y Medium, 10y Low Risk)</text>
+
+  <!-- SECTION 2: COMPLETE 21-TABLE KYC/KYB DATABASE ERD -->
+  <text x="40" y="362" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#0f172a">2. COMPLETE KYC / KYB DATABASE ERD (21 TABLES — EXACT PK, FK, UQ &amp; RELATIONSHIPS)</text>
+
+  <!-- CENTER: applications -->
+  <rect x="860" y="540" width="380" height="285" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="2.5"/>
+  <rect x="860" y="540" width="380" height="36" rx="8" fill="#1e3a8a"/>
+  <text x="876" y="564" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#ffffff">applications (CORE ENTITY)</text>
+  <text x="876" y="596" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="876" y="616" font-family="Courier New, monospace" font-size="12" fill="#0f172a">IX  tenant_id : String(64)</text>
+  <text x="876" y="636" font-family="Courier New, monospace" font-size="12" fill="#0f172a">    customer_type : INDIVIDUAL|BUSINESS</text>
+  <text x="876" y="656" font-family="Courier New, monospace" font-size="12" fill="#0f172a">    status : DRAFT|SUBMITTED|IN_REVIEW|...</text>
+  <text x="876" y="676" font-family="Courier New, monospace" font-size="12" fill="#0f172a">    version : Integer (Optimistic Lock)</text>
+  <text x="876" y="696" font-family="Courier New, monospace" font-size="12" fill="#0f172a">    submitter_id, first_approver_id</text>
+  <text x="876" y="716" font-family="Courier New, monospace" font-size="12" fill="#0f172a">    encrypted_full_name, encrypted_dob</text>
+  <text x="876" y="736" font-family="Courier New, monospace" font-size="12" fill="#0f172a">    encrypted_tax_id, encrypted_phone</text>
+  <text x="876" y="756" font-family="Courier New, monospace" font-size="12" fill="#0f172a">    encrypted_email, encryption_key_id</text>
+  <text x="876" y="776" font-family="Courier New, monospace" font-size="12" fill="#0f172a">    risk_score, risk_tier, is_pep_or_sanctioned</text>
+  <text x="876" y="796" font-family="Courier New, monospace" font-size="12" fill="#0f172a">    is_auto_approval_sample : Boolean</text>
+  <text x="876" y="814" font-family="Courier New, monospace" font-size="11.5" fill="#64748b">    created_at, updated_at, submitted_at</text>
+
+  <!-- LEFT TOP: documents -->
+  <rect x="40" y="390" width="330" height="165" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+  <rect x="40" y="390" width="330" height="32" rx="8" fill="#0f172a"/>
+  <text x="54" y="411" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#ffffff">documents</text>
+  <text x="54" y="442" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="54" y="462" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#b45309">FK  application_id -&gt; applications.id</text>
+  <text x="54" y="482" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">IX  tenant_id, document_type, file_sha256</text>
+  <text x="54" y="502" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    storage_path, file_size_bytes, mime_type</text>
+  <text x="54" y="522" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    ocr_status, ocr_model_version</text>
+  <text x="54" y="542" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    ocr_extracted_data, ocr_confidence_score</text>
+
+  <!-- LEFT MID-TOP: verifications -->
+  <rect x="420" y="390" width="330" height="150" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+  <rect x="420" y="390" width="330" height="32" rx="8" fill="#0f172a"/>
+  <text x="434" y="411" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#ffffff">verifications</text>
+  <text x="434" y="442" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="434" y="462" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#b45309">FK  application_id -&gt; applications.id</text>
+  <text x="434" y="482" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">IX  tenant_id, provider_id, execution_mode</text>
+  <text x="434" y="502" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    provider_transaction_ref, status</text>
+  <text x="434" y="522" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    response_payload (JSON), created_at</text>
+
+  <!-- LEFT MID: reviews -->
+  <rect x="40" y="580" width="330" height="165" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+  <rect x="40" y="580" width="330" height="32" rx="8" fill="#0f172a"/>
+  <text x="54" y="601" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#ffffff">reviews</text>
+  <text x="54" y="632" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="54" y="652" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#b45309">FK  application_id -&gt; applications.id</text>
+  <text x="54" y="672" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">IX  tenant_id, reviewer_id, reviewer_ip</text>
+  <text x="54" y="692" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    decision, reason, version_at_decision</text>
+  <text x="54" y="712" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    system_risk_tier, reviewer_risk_tier</text>
+  <text x="54" y="732" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    is_override, is_active_decision (UQ)</text>
+
+  <!-- LEFT INNER-MID: customer_addresses -->
+  <rect x="420" y="565" width="330" height="150" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+  <rect x="420" y="565" width="330" height="32" rx="8" fill="#0369a1"/>
+  <text x="434" y="586" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#ffffff">customer_addresses</text>
+  <text x="434" y="617" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="434" y="637" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#b45309">FK  application_id -&gt; applications.id</text>
+  <text x="434" y="657" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">IX  tenant_id, address_type, country_code</text>
+  <text x="434" y="677" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    address_line_1, city, state_code, pin</text>
+  <text x="434" y="697" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    proof_document_id, verification_status</text>
+
+  <!-- LEFT BOTTOM: customer_consents -->
+  <rect x="40" y="770" width="330" height="145" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+  <rect x="40" y="770" width="330" height="32" rx="8" fill="#0369a1"/>
+  <text x="54" y="791" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#ffffff">customer_consents (DPDP)</text>
+  <text x="54" y="822" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="54" y="842" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#b45309">FK  application_id -&gt; applications.id</text>
+  <text x="54" y="862" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">IX  tenant_id, purpose, notice_version</text>
+  <text x="54" y="882" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    consent_status : GRANTED|WITHDRAWN</text>
+  <text x="54" y="902" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    captured_at, withdrawn_at</text>
+
+  <!-- LEFT INNER-BOTTOM: v_cip_sessions -->
+  <rect x="420" y="740" width="330" height="150" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+  <rect x="420" y="740" width="330" height="32" rx="8" fill="#0369a1"/>
+  <text x="434" y="761" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#ffffff">v_cip_sessions (RBI Video KYC)</text>
+  <text x="434" y="792" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="434" y="812" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#b45309">FK  application_id -&gt; applications.id</text>
+  <text x="434" y="832" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">IX  tenant_id, officer_id, status</text>
+  <text x="434" y="852" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    liveness_passed, geo_lat, geo_lon</text>
+  <text x="434" y="872" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    in_india : Boolean, recording_ref</text>
+
+  <!-- RIGHT TOP: legal_entities (1:1) -->
+  <rect x="1370" y="390" width="370" height="165" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="2"/>
+  <rect x="1370" y="390" width="370" height="32" rx="8" fill="#0f766e"/>
+  <text x="1386" y="411" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#ffffff">legal_entities (Business KYB 1:1)</text>
+  <text x="1386" y="442" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="1386" y="462" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#b45309">FK/UQ application_id -&gt; applications.id</text>
+  <text x="1386" y="482" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">IX  tenant_id, legal_name, trade_name</text>
+  <text x="1386" y="502" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    constitution_type, nature_of_business</text>
+  <text x="1386" y="522" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    encrypted_entity_pan, encrypted_cin</text>
+  <text x="1386" y="542" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    encrypted_llpin, gstin, udyam, status</text>
+
+  <!-- FAR RIGHT: KYB Children -->
+  <rect x="1810" y="365" width="350" height="135" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5"/>
+  <rect x="1810" y="365" width="350" height="30" rx="8" fill="#115e59"/>
+  <text x="1826" y="385" font-family="Arial, Helvetica, sans-serif" font-size="13.5" font-weight="700" fill="#ffffff">entity_authorised_persons</text>
+  <text x="1826" y="414" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="1826" y="434" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#b45309">FK  entity_id -&gt; legal_entities.id</text>
+  <text x="1826" y="454" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    full_name, role, encrypted_pan</text>
+  <text x="1826" y="474" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    authority_doc_ref, verification_status</text>
+
+  <rect x="1810" y="515" width="350" height="145" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5"/>
+  <rect x="1810" y="515" width="350" height="30" rx="8" fill="#115e59"/>
+  <text x="1826" y="535" font-family="Arial, Helvetica, sans-serif" font-size="13.5" font-weight="700" fill="#ffffff">beneficial_owners (UBO)</text>
+  <text x="1826" y="564" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="1826" y="584" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#b45309">FK  entity_id -&gt; legal_entities.id</text>
+  <text x="1826" y="604" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    full_name, ownership_percentage</text>
+  <text x="1826" y="624" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    voting_right_percentage, control_type</text>
+  <text x="1826" y="644" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    is_direct, is_indirect, ownership_chain</text>
+
+  <rect x="1810" y="675" width="350" height="135" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.5"/>
+  <rect x="1810" y="675" width="350" height="30" rx="8" fill="#115e59"/>
+  <text x="1826" y="695" font-family="Arial, Helvetica, sans-serif" font-size="13.5" font-weight="700" fill="#ffffff">entity_ownership_links</text>
+  <text x="1826" y="724" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="1826" y="744" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#b45309">FK  root_entity_id -&gt; legal_entities.id</text>
+  <text x="1826" y="764" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    owner_id, owner_name, target_id</text>
+  <text x="1826" y="784" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    owner_is_natural_person, ownership_pct</text>
+
+  <!-- RIGHT MID: screening_cases -> screening_matches -->
+  <rect x="1370" y="600" width="340" height="145" rx="8" fill="#ffffff" stroke="#b91c1c" stroke-width="1.5"/>
+  <rect x="1370" y="600" width="340" height="32" rx="8" fill="#991b1b"/>
+  <text x="1386" y="621" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#ffffff">screening_cases (AML)</text>
+  <text x="1386" y="652" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="1386" y="672" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#b45309">FK  application_id -&gt; applications.id</text>
+  <text x="1386" y="692" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">IX  tenant_id, screening_status</text>
+  <text x="1386" y="712" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    list_version, provider_name, screened_at</text>
+
+  <rect x="1810" y="830" width="350" height="145" rx="8" fill="#ffffff" stroke="#b91c1c" stroke-width="1.5"/>
+  <rect x="1810" y="830" width="350" height="30" rx="8" fill="#991b1b"/>
+  <text x="1826" y="850" font-family="Arial, Helvetica, sans-serif" font-size="13.5" font-weight="700" fill="#ffffff">screening_matches</text>
+  <text x="1826" y="879" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="1826" y="899" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#b45309">FK  case_id -&gt; screening_cases.id</text>
+  <text x="1826" y="919" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    list_source, matched_name, match_score</text>
+  <text x="1826" y="939" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    disposition, disposition_reason, resolved_by</text>
+
+  <!-- RIGHT BOTTOM: periodic_kyc_reviews -->
+  <rect x="1370" y="785" width="340" height="150" rx="8" fill="#ffffff" stroke="#6d28d9" stroke-width="1.5"/>
+  <rect x="1370" y="785" width="340" height="32" rx="8" fill="#5b21b6"/>
+  <text x="1386" y="806" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#ffffff">periodic_kyc_reviews (RBI Re-KYC)</text>
+  <text x="1386" y="837" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="1386" y="857" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#b45309">FK  application_id -&gt; applications.id</text>
+  <text x="1386" y="877" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">IX  tenant_id, risk_category, interval_years</text>
+  <text x="1386" y="897" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    last_kyc_updated_at, next_kyc_due_at</text>
+  <text x="1386" y="917" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    review_status, advance_notice/reminder_cnt</text>
+
+  <!-- ERD RELATIONSHIP ARROWS (LEFT -> applications) -->
+  <!-- documents & reviews route via x=395 bus to applications -->
+  <path d="M 370 472 L 395 472 L 395 660 L 860 660" stroke="#334155" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="374" y="464" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#334155">1:N</text>
+
+  <path d="M 750 465 L 805 465 L 805 620 L 860 620" stroke="#334155" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="758" y="457" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#334155">1:N</text>
+
+  <path d="M 370 660 L 395 660" stroke="#334155" stroke-width="1.8" fill="none"/>
+  <text x="374" y="652" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#334155">1:N</text>
+
+  <path d="M 750 640 L 860 640" stroke="#334155" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="760" y="632" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#334155">1:N</text>
+
+  <path d="M 370 842 L 395 842 L 395 720 L 805 720 L 805 700 L 860 700" stroke="#334155" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="374" y="834" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#334155">1:N</text>
+
+  <path d="M 750 815 L 825 815 L 825 740 L 860 740" stroke="#334155" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="758" y="807" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#334155">1:N</text>
+
+  <!-- ERD RELATIONSHIP ARROWS (applications -> RIGHT) -->
+  <!-- applications -> legal_entities (1:1) -->
+  <path d="M 1240 600 L 1300 600 L 1300 472 L 1370 472" stroke="#0f766e" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+  <text x="1250" y="592" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#0f766e">1:1 (UQ)</text>
+
+  <!-- legal_entities -> 3 KYB children (1:N) -->
+  <path d="M 1740 432 L 1810 432" stroke="#0f766e" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="1750" y="424" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#0f766e">1:N</text>
+
+  <path d="M 1740 472 L 1775 472 L 1775 585 L 1810 585" stroke="#0f766e" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="1780" y="577" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#0f766e">1:N</text>
+
+  <path d="M 1740 472 L 1775 472 L 1775 742 L 1810 742" stroke="#0f766e" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="1780" y="734" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#0f766e">1:N</text>
+
+  <!-- applications -> screening_cases -> screening_matches -->
+  <path d="M 1240 672 L 1370 672" stroke="#b91c1c" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="1250" y="664" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#b91c1c">1:N</text>
+
+  <path d="M 1710 672 L 1750 672 L 1750 902 L 1810 902" stroke="#b91c1c" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="1756" y="894" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#b91c1c">1:N</text>
+
+  <!-- applications -> periodic_kyc_reviews -->
+  <path d="M 1240 755 L 1300 755 L 1300 860 L 1370 860" stroke="#6d28d9" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <text x="1250" y="747" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#6d28d9">1:N</text>
+
+  <!-- SECTION 3: MULTI-TENANT GOVERNANCE, WEBHOOKS & IMMUTABLE AUDIT/OUTBOX (7 TABLES) -->
+  <rect x="30" y="1020" width="2140" height="465" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="54" y="1050" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#0f172a">3. MULTI-TENANT GOVERNANCE, WEBHOOKS, RETENTION &amp; IMMUTABLE AUDIT / OUTBOX (7 TABLES)</text>
+
+  <!-- tenants -->
+  <rect x="54" y="1075" width="320" height="165" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <rect x="54" y="1075" width="320" height="30" rx="8" fill="#334155"/>
+  <text x="70" y="1095" font-family="Arial, Helvetica, sans-serif" font-size="13.5" font-weight="700" fill="#ffffff">tenants</text>
+  <text x="70" y="1125" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(64)</text>
+  <text x="70" y="1145" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    name : String(128)</text>
+  <text x="70" y="1165" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    jurisdiction_code : IN|US|GB|EU|SG|AE</text>
+  <text x="70" y="1185" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    policy_version : String(32)</text>
+  <text x="70" y="1205" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    is_active : Boolean</text>
+
+  <!-- api_keys -->
+  <rect x="410" y="1075" width="340" height="165" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <rect x="410" y="1075" width="340" height="30" rx="8" fill="#334155"/>
+  <text x="426" y="1095" font-family="Arial, Helvetica, sans-serif" font-size="13.5" font-weight="700" fill="#ffffff">api_keys</text>
+  <text x="426" y="1125" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="426" y="1145" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">IX  tenant_id : String(64)</text>
+  <text x="426" y="1165" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">UQ  key_hash : String(64), key_prefix</text>
+  <text x="426" y="1185" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    role : API_CLIENT|REVIEWER|ADMIN</text>
+  <text x="426" y="1205" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    is_active, expires_at, revoked_at</text>
+
+  <!-- data_retention_policies -->
+  <rect x="786" y="1075" width="350" height="165" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+  <rect x="786" y="1075" width="350" height="30" rx="8" fill="#334155"/>
+  <text x="802" y="1095" font-family="Arial, Helvetica, sans-serif" font-size="13.5" font-weight="700" fill="#ffffff">data_retention_policies</text>
+  <text x="802" y="1125" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="802" y="1145" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">IX  tenant_id, jurisdiction_code</text>
+  <text x="802" y="1165" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    record_category : String(64)</text>
+  <text x="802" y="1185" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    retention_days : Integer (5-10 yrs)</text>
+  <text x="802" y="1205" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    legal_hold_enabled : Boolean</text>
+
+  <!-- webhook_endpoints -->
+  <rect x="1172" y="1075" width="440" height="165" rx="8" fill="#ffffff" stroke="#0369a1" stroke-width="1.5"/>
+  <rect x="1172" y="1075" width="440" height="30" rx="8" fill="#0369a1"/>
+  <text x="1188" y="1095" font-family="Arial, Helvetica, sans-serif" font-size="13.5" font-weight="700" fill="#ffffff">webhook_endpoints</text>
+  <text x="1188" y="1125" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="1188" y="1145" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">IX  tenant_id : String(64)</text>
+  <text x="1188" y="1165" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    url : String(512) (SSRF Guarded)</text>
+  <text x="1188" y="1185" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    event_types (JSON), encrypted_signing_secret</text>
+  <text x="1188" y="1205" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    is_active : Boolean</text>
+
+  <!-- webhook_deliveries -->
+  <rect x="1690" y="1075" width="450" height="165" rx="8" fill="#ffffff" stroke="#0369a1" stroke-width="1.5"/>
+  <rect x="1690" y="1075" width="450" height="30" rx="8" fill="#0369a1"/>
+  <text x="1706" y="1095" font-family="Arial, Helvetica, sans-serif" font-size="13.5" font-weight="700" fill="#ffffff">webhook_deliveries</text>
+  <text x="1706" y="1125" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="1706" y="1145" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#b45309">FK  endpoint_id -&gt; webhook_endpoints.id</text>
+  <text x="1706" y="1165" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">IX  tenant_id, event_type, status</text>
+  <text x="1706" y="1185" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    payload (JSON), http_status, attempt_count</text>
+  <text x="1706" y="1205" font-family="Courier New, monospace" font-size="11.5" fill="#0f172a">    last_error, created_at</text>
+
+  <path d="M 1612 1157 L 1690 1157" stroke="#0369a1" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+  <text x="1628" y="1148" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#0369a1">1:N</text>
+
+  <!-- audit_logs -->
+  <rect x="54" y="1275" width="1020" height="180" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.8"/>
+  <rect x="54" y="1275" width="1020" height="32" rx="8" fill="#0f172a"/>
+  <text x="70" y="1296" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#ffffff">audit_logs (Tamper-Evident HMAC-SHA256 Hash Chain)</text>
+  <text x="70" y="1328" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="70" y="1348" font-family="Courier New, monospace" font-size="12" fill="#0f172a">IX/UQ (tenant_id, sequence_number) : Integer   |   event_type : String(64)   |   actor_id, actor_role, actor_ip</text>
+  <text x="70" y="1368" font-family="Courier New, monospace" font-size="12" fill="#0f172a">    event_data : JSON   |   prev_hash : String(64)   |   event_hash : String(64) (H_n = HMAC(H_{n-1}||ts||data||tenant))</text>
+  <text x="70" y="1388" font-family="Courier New, monospace" font-size="12" fill="#0f172a">    checkpoint_signature : String(128) (Periodic signed root checkpoint)   |   timestamp : DateTime(UTC)</text>
+  <text x="70" y="1418" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Note: Every PII decryption, state transition, document upload, and compliance decision appends an immutable hash-chained record.</text>
+
+  <!-- outbox_messages -->
+  <rect x="1110" y="1275" width="1030" height="180" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.8"/>
+  <rect x="1110" y="1275" width="1030" height="32" rx="8" fill="#475569"/>
+  <text x="1126" y="1296" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#ffffff">outbox_messages (Transactional Outbox Pattern — Zero Silent Event Loss)</text>
+  <text x="1126" y="1328" font-family="Courier New, monospace" font-size="12" font-weight="700" fill="#1d4ed8">PK  id : String(36)</text>
+  <text x="1126" y="1348" font-family="Courier New, monospace" font-size="12" fill="#0f172a">IX  tenant_id : String(64)   |   topic : String(128) (kyc.ocr.requested, kyc.verification.requested, ...)</text>
+  <text x="1126" y="1368" font-family="Courier New, monospace" font-size="12" fill="#0f172a">    payload : JSON   |   status : pending_dispatch | queued | dispatched | failed</text>
+  <text x="1126" y="1388" font-family="Courier New, monospace" font-size="12" fill="#0f172a">    retry_count : Integer   |   error_message : Text   |   created_at, dispatched_at</text>
+  <text x="1126" y="1418" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="#475569">Note: Written in the same DB transaction as domain state; relayed to Redis Streams / Kafka / in-process sync_dev workers.</text>
+</svg>

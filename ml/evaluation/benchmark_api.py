@@ -27,6 +27,14 @@ async def run_api_benchmark(
     warmup_requests: int = 5,
 ) -> Dict[str, Any]:
     """Run concurrent POST /api/v1/fraud/score benchmark against the FastAPI ASGI app."""
+    # ASGITransport does not run lifespan hooks automatically. Match the app's
+    # normal startup behavior so the selected database gets the ORM schema.
+    from services.api.src.core.database import Base, engine
+    import services.api.src.models.entities  # noqa: F401
+
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+
     tenant_id = f"tenant_bench_{uuid.uuid4().hex[:8]}"
     token = auth_service.create_jwt_token("bench-client", tenant_id, "API_CLIENT")
     headers = {
